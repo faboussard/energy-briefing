@@ -81,9 +81,9 @@ def power_history(
 
 @mcp.tool()
 def search_news(keyword: str = "", days: int = 7) -> dict:
-    """Actualités énergie récentes (titre, source, lien, résumé), filtrables par mot-clé.
-
-    Exemples de mots-clés : nucléaire, gaz, éolien, EDF, stockage, Norvège.
+    """Actualités énergie récentes (titre, source, langue, lien, résumé), filtrables par
+    mot-clé. Les sources sont françaises ET anglophones : pour être complet, cherche aussi
+    le mot anglais (gaz -> gas ou LNG, nucléaire -> nuclear, électricité -> power).
     """
     days = max(1, min(days, 90))
     return _json({"articles": facts.recent_news(hours=24 * days, limit=30, keyword=keyword)})

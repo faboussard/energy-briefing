@@ -15,9 +15,6 @@ dependencies = [
     "uvicorn[standard]>=0.30",
 ]
 
-[project.optional-dependencies]
-anthropic = ["anthropic>=1.11"]
-
 [project.scripts]
 energy = "energy_briefing.cli:main"
 

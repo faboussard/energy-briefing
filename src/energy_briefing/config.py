@@ -49,13 +49,18 @@ class Settings:
         default_factory=lambda: tuple(_env("STORAGE_COUNTRIES", "FR,DE,EU").split(","))
     )
 
-    # Modèle de langage
-    llm_provider: str = field(default_factory=lambda: _env("LLM_PROVIDER", "ollama"))
-    ollama_url: str = field(default_factory=lambda: _env("OLLAMA_URL", "http://127.0.0.1:11434"))
-    ollama_model: str = field(default_factory=lambda: _env("OLLAMA_MODEL", "qwen3:8b"))
-    anthropic_model: str = field(
-        default_factory=lambda: _env("ANTHROPIC_MODEL", "claude-sonnet-5-5")
+    # Modèle de langage : n'importe quelle API compatible OpenAI.
+    # En local : Ollama (http://127.0.0.1:11434/v1). En ligne : OVHcloud AI Endpoints
+    # (https://oai.endpoints.kepler.ai.cloud.ovh.net/v1), Mistral, etc.
+    llm_base_url: str = field(
+        default_factory=lambda: _env("LLM_BASE_URL", "http://127.0.0.1:11434/v1").rstrip("/")
     )
+    llm_api_key: str = field(default_factory=lambda: _env("LLM_API_KEY"))
+    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "qwen3:8b"))
+    # reasoning_effort envoyé au modèle (vide = paramètre non envoyé). Les modèles qui
+    # « réfléchissent » (Qwen3...) répondent bien plus vite avec "none" : utile pour le chat.
+    llm_reasoning_chat: str = field(default_factory=lambda: _env("LLM_REASONING_CHAT", "none"))
+    llm_reasoning_brief: str = field(default_factory=lambda: _env("LLM_REASONING_BRIEF"))
 
 
 settings = Settings()

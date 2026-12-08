@@ -1,7 +1,8 @@
 """Actualités énergie via des flux RSS publics.
 
 On ne stocke que le titre, le lien et le chapô (résumé du flux), jamais l'article complet :
-le point du jour cite et renvoie vers la source.
+le point du jour cite et renvoie vers la source. Sources françaises et internationales,
+toutes gratuites et sans abonnement.
 """
 
 import calendar
@@ -12,14 +13,20 @@ from datetime import UTC, datetime
 import feedparser
 import httpx
 
-FEEDS = {
-    "Le Monde – Énergies": "https://www.lemonde.fr/energies/rss_full.xml",
-    "Connaissance des Énergies": "https://www.connaissancedesenergies.org/rss.xml",
-    "Google Actualités": (
-        "https://news.google.com/rss/search?"
-        "q=prix+(%C3%A9lectricit%C3%A9+OR+gaz)+march%C3%A9+when:3d&hl=fr&gl=FR&ceid=FR:fr"
-    ),
-}
+# Uniquement des sources gratuites, en accès libre (pas de paywall).
+# (nom, langue, URL du flux)
+FEEDS = [
+    ("Connaissance des Énergies", "fr", "https://www.connaissancedesenergies.org/rss.xml"),
+    ("Révolution Énergétique", "fr", "https://www.revolution-energetique.com/feed/"),
+    ("L'EnerGeek", "fr", "https://lenergeek.com/feed/"),
+    ("Clean Energy Wire", "en", "https://www.cleanenergywire.org/rss.xml"),
+    ("Energy Monitor", "en", "https://www.energymonitor.ai/feed/"),
+    ("LNG Prime", "en", "https://www.lngprime.com/feed/"),
+    ("OilPrice.com", "en", "https://oilprice.com/rss/main"),
+    ("World Nuclear News", "en", "https://www.world-nuclear-news.org/rss"),
+    ("The Guardian – Energy", "en", "https://www.theguardian.com/environment/energy/rss"),
+]
+MAX_PER_FEED = 25  # certains flux renvoient des centaines d'articles
 MAX_SUMMARY = 600
 
 
@@ -28,10 +35,10 @@ def _clean(text: str) -> str:
     return re.sub(r"\s+", " ", html.unescape(text)).strip()
 
 
-def parse(content: bytes | str, source: str) -> list[dict]:
+def parse(content: bytes | str, source: str, lang: str = "fr") -> list[dict]:
     feed = feedparser.parse(content)
     rows = []
-    for entry in feed.entries:
+    for entry in feed.entries[:MAX_PER_FEED]:
         published = entry.get("published_parsed") or entry.get("updated_parsed")
         if not published or not entry.get("link"):
             continue
@@ -39,6 +46,7 @@ def parse(content: bytes | str, source: str) -> list[dict]:
             {
                 "ts": datetime.fromtimestamp(calendar.timegm(published), UTC),
                 "source": source,
+                "lang": lang,
                 "title": _clean(entry.get("title", "")),
                 "link": entry["link"],
                 "summary": _clean(entry.get("summary", ""))[:MAX_SUMMARY],
@@ -47,16 +55,16 @@ def parse(content: bytes | str, source: str) -> list[dict]:
     return rows
 
 
-def fetch(feeds: dict[str, str] = FEEDS) -> tuple[list[dict], list[str]]:
+def fetch(feeds: list[tuple[str, str, str]] = FEEDS) -> tuple[list[dict], list[str]]:
     """Renvoie (articles, erreurs) : un flux en panne ne bloque pas les autres."""
     rows, errors = [], []
-    for source, url in feeds.items():
+    for source, lang, url in feeds:
         try:
             response = httpx.get(
                 url, headers={"User-Agent": "Mozilla/5.0"}, timeout=30, follow_redirects=True
             )
             response.raise_for_status()
-            rows.extend(parse(response.content, source))
+            rows.extend(parse(response.content, source, lang))
         except httpx.HTTPError as exc:
             errors.append(f"{source} : {exc}")
     return rows, errors

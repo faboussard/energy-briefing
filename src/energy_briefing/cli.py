@@ -20,6 +20,9 @@ def main() -> None:
     p = sub.add_parser("ingest", help="charger les données dans QuestDB")
     p.add_argument("--days", type=int, default=10, help="historique à (re)charger, en jours")
 
+    p = sub.add_parser("backfill", help="charger l'historique long")
+    p.add_argument("--since", type=date.fromisoformat, default=date(2015, 1, 1))
+
     p = sub.add_parser("brief", help="rédiger le point du jour")
     p.add_argument("--day", type=date.fromisoformat, help="AAAA-MM-JJ (défaut : aujourd'hui)")
     p.add_argument(
@@ -45,6 +48,10 @@ def main() -> None:
 
         for step, result in ingest.run(days=args.days).items():
             print(f"{step:<22} {result}")
+    if args.command == "backfill":
+        from energy_briefing import ingest
+
+        ingest.backfill(args.since)
     if args.command in ("brief", "daily"):
         from energy_briefing import briefing
 

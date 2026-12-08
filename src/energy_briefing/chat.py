@@ -1,4 +1,4 @@
-"""Le bot de questions-réponses : client MCP + modèle Ollama, reliés par une boucle d'outils.
+"""Le bot de questions-réponses : client MCP + modèle de langage, reliés par une boucle d'outils.
 
 Déroulé d'une question :
 1. au démarrage, le client MCP lance le serveur MCP (energy mcp) et récupère ses outils ;
@@ -34,7 +34,8 @@ Tu as accès à une base de données de marché par des outils :
   sur la situation actuelle) ;
 - power_history : prix journaliers d'électricité sur une période (start, end), avec
   le jour le plus cher, le moins cher et les heures de prix négatifs déjà calculés ;
-- search_news : actualités récentes, filtrables par mot-clé ;
+- search_news : actualités récentes (sources françaises et anglophones), filtrables
+  par mot-clé ; cherche aussi le mot anglais (gas, LNG, nuclear, power) ;
 - latest_briefing : le point du jour rédigé ;
 - list_tables, describe_table, run_query : SQL QuestDB pour les autres questions.
 
@@ -56,11 +57,8 @@ Règles :
   N'invente aucune cause (météo, offre, demande...). Si aucun article n'explique le
   mouvement, dis-le simplement.
 - Le prix TTF est indicatif (source non officielle).
+- Les articles en anglais se citent en français (traduis le titre si besoin).
 - Pas de prévision chiffrée, pas de conseil d'achat ou de vente."""
-
-
-class OllamaUnavailable(RuntimeError):
-    pass
 
 
 class EnergyBot:
@@ -77,7 +75,7 @@ class EnergyBot:
         # Le client MCP reste ouvert tant que l'application tourne.
         self.mcp = await self._stack.enter_async_context(Client(server))
         listing = await self.mcp.list_tools()
-        # Conversion MCP -> format « function calling » d'Ollama : même information.
+        # Conversion MCP -> format « function calling » de l'API OpenAI : même information.
         self.tools = [
             {
                 "type": "function",
@@ -102,18 +100,16 @@ class EnergyBot:
         return text, bool(result.is_error)
 
     async def _chat(self, messages: list[dict]) -> dict:
+        body = llm.request_body(messages, self.tools, settings.llm_reasoning_chat)
         try:
             response = await self.http.post(
-                f"{settings.ollama_url}/api/chat", json=llm.ollama_payload(messages, self.tools)
+                f"{settings.llm_base_url}/chat/completions", json=body, headers=llm.headers()
             )
         except httpx.ConnectError as exc:
-            raise OllamaUnavailable(f"Ollama ne répond pas sur {settings.ollama_url}.") from exc
-        if response.status_code == 404:
-            raise OllamaUnavailable(
-                f"Modèle {settings.ollama_model} absent : ollama pull {settings.ollama_model}"
-            )
-        response.raise_for_status()
-        return response.json()["message"]
+            raise llm.LLMUnavailable(
+                f"Le modèle ne répond pas sur {settings.llm_base_url}."
+            ) from exc
+        return llm.check(response)
 
     async def ask(self, history: list[dict]) -> dict:
         """history : [{"role": "user" | "assistant", "content": "..."}], finit par l'utilisateur.
@@ -128,18 +124,21 @@ class EnergyBot:
             message = await self._chat(messages)
             calls = message.get("tool_calls") or []
             if not calls:
-                return {"answer": llm.clean(message.get("content", "")), "tools": trace}
+                return {"answer": llm.clean(message.get("content")), "tools": trace}
 
-            # On garde la demande du modèle, puis un message « tool » par résultat.
-            messages.append(message)
+            # On renvoie la demande du modèle telle quelle, puis un message « tool » par
+            # résultat, relié à sa demande par tool_call_id.
+            messages.append(
+                {"role": "assistant", "content": message.get("content"), "tool_calls": calls}
+            )
             for call in calls:
                 name = call["function"]["name"]
-                arguments = call["function"].get("arguments") or {}
-                if isinstance(arguments, str):  # certains modèles renvoient du JSON en texte
-                    arguments = json.loads(arguments or "{}")
+                arguments = call["function"].get("arguments") or "{}"
+                if isinstance(arguments, str):  # l'API OpenAI envoie les arguments en JSON texte
+                    arguments = json.loads(arguments)
                 output, is_error = await self._call_tool(name, arguments)
                 trace.append({"tool": name, "arguments": arguments, "is_error": is_error})
-                messages.append({"role": "tool", "tool_name": name, "content": output})
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": output})
 
         too_many = "Trop d'appels d'outils pour cette question, reformule-la."
         return {"answer": too_many, "tools": trace}

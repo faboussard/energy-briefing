@@ -19,8 +19,9 @@ from markdown_it import MarkdownIt
 from pydantic import BaseModel, Field
 
 from energy_briefing import briefing, db, facts
-from energy_briefing.chat import EnergyBot, OllamaUnavailable
+from energy_briefing.chat import EnergyBot
 from energy_briefing.config import settings
+from energy_briefing.llm import LLMUnavailable
 
 STATIC = Path(__file__).parent / "static"
 markdown = MarkdownIt("js-default")  # js-default : HTML brut désactivé, liens javascript: refusés
@@ -53,14 +54,15 @@ def index() -> FileResponse:
 
 @app.get("/api/config")
 def config() -> dict:
-    return {"model": settings.ollama_model, "zones": list(settings.power_zones)}
+    local = "127.0.0.1" in settings.llm_base_url or "localhost" in settings.llm_base_url
+    return {"model": settings.llm_model, "local": local, "zones": list(settings.power_zones)}
 
 
 @app.post("/api/chat")
 async def chat(request: ChatRequest) -> dict:
     try:
         result = await bot.ask([m.model_dump() for m in request.messages])
-    except OllamaUnavailable as exc:
+    except LLMUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     except httpx.HTTPError as exc:
         raise HTTPException(502, f"Erreur du modèle : {exc}") from exc
@@ -108,6 +110,14 @@ def power_intraday() -> dict:
         local = r["ts"].replace(tzinfo=UTC).astimezone(facts.PARIS)
         series.setdefault(r["zone"], []).append([local.strftime("%H:%M"), r["price_eur_mwh"]])
     return {"day": day.isoformat(), "series": series}
+
+
+@app.get("/api/compare")
+def compare(
+    metric: Literal["power_FR", "power_DE", "ttf", "storage_FR", "storage_EU"] = "power_FR",
+    days: int = Query(365, ge=30, le=730),
+) -> dict:
+    return facts.compare_year(metric, days)
 
 
 @app.get("/api/gas")

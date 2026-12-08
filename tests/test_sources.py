@@ -61,7 +61,31 @@ def test_agsi_error_payload():
 
 
 def test_rss_titles_are_plain_text():
-    rows = news.parse((FIXTURES / "rss_cde.xml").read_bytes(), "Connaissance des Énergies")
+    rows = news.parse((FIXTURES / "rss_cde.xml").read_bytes(), "Connaissance des Énergies", "fr")
     assert rows
     assert all("<" not in r["title"] and r["link"].startswith("http") for r in rows)
     assert all(len(r["summary"]) <= news.MAX_SUMMARY for r in rows)
+
+
+def test_backfill_chunks_split_on_german_zone_change():
+    from datetime import date
+
+    from energy_briefing.ingest import _years
+
+    chunks = list(_years(date(2017, 6, 1), date(2019, 2, 1)))
+    assert chunks == [
+        (date(2017, 6, 1), date(2017, 12, 31)),
+        (date(2018, 1, 1), date(2018, 9, 30)),  # zone DE-AT-LU
+        (date(2018, 10, 1), date(2018, 12, 31)),  # zone DE-LU
+        (date(2019, 1, 1), date(2019, 2, 1)),
+    ]
+
+
+def test_slot_duration_hourly_then_quarter_hourly():
+    from energy_briefing.facts import _slot_hours
+
+    assert _slot_hours(24) == 1.0  # journée horaire normale
+    assert _slot_hours(23) == 1.0  # passage à l'heure d'été
+    assert _slot_hours(25) == 1.0  # passage à l'heure d'hiver
+    assert _slot_hours(96) == 0.25  # quart d'heure (depuis octobre 2025)
+    assert _slot_hours(92) == 0.25  # quart d'heure, passage à l'heure d'été

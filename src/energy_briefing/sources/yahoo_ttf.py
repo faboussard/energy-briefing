@@ -6,7 +6,7 @@ payantes. Les conditions d'utilisation de Yahoo interdisent la redistribution :
 à garder pour un usage personnel ou une démo, avec la mention « indicatif ».
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 
@@ -39,13 +39,19 @@ def parse(payload: dict) -> list[dict]:
     return rows
 
 
-def fetch(days: int = 30, symbol: str = "TTF=F") -> list[dict]:
-    range_ = "5d" if days <= 5 else "1mo" if days <= 31 else "3mo" if days <= 92 else "1y"
+def fetch(start: date, end: date, symbol: str = "TTF=F") -> list[dict]:
+    """Clôtures quotidiennes de start à end (historique disponible depuis octobre 2017).
+
+    On passe des dates explicites (period1/period2) : avec range=max, Yahoo renvoie un
+    historique incomplet.
+    """
+    period1 = int(datetime(start.year, start.month, start.day, tzinfo=UTC).timestamp())
+    period2 = int(datetime(end.year, end.month, end.day, tzinfo=UTC).timestamp()) + 86_400
     response = httpx.get(
         URL.format(symbol=symbol),
-        params={"range": range_, "interval": "1d"},
+        params={"period1": period1, "period2": period2, "interval": "1d"},
         headers={"User-Agent": "Mozilla/5.0"},  # Yahoo refuse les clients sans User-Agent
-        timeout=30,
+        timeout=60,
     )
     response.raise_for_status()
     return parse(response.json())

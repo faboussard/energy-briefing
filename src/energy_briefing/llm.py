@@ -1,8 +1,8 @@
-"""Appel au modèle de langage : Ollama (local, open source) par défaut, Claude en option.
+"""Appel au modèle de langage par l'API « compatible OpenAI » (/chat/completions).
 
-Ollama fait tourner le modèle sur la machine (GPU) : aucune donnée ne sort.
-LLM_PROVIDER=anthropic bascule la rédaction du point du jour sur l'API Claude
-(clé ANTHROPIC_API_KEY, installer l'extra : uv sync --extra anthropic).
+C'est devenu le format standard : Ollama (local), OVHcloud AI Endpoints, Mistral, vLLM...
+le parlent tous. Changer de modèle ou d'hébergeur = changer LLM_BASE_URL et LLM_MODEL,
+sans toucher au code.
 """
 
 import re
@@ -14,53 +14,53 @@ from energy_briefing.config import settings
 THINK_RE = re.compile(r"<think>.*?</think>", flags=re.DOTALL)
 
 
-def ollama_payload(
-    messages: list[dict], tools: list[dict] | None = None, think: bool = False
-) -> dict:
-    payload = {
-        "model": settings.ollama_model,
-        "messages": messages,
-        "stream": False,
-        # Les modèles « qui réfléchissent » (Qwen3...) peuvent raisonner avant de répondre :
-        # plus lent, mais plus rigoureux. Désactivé pour le chat, activé pour le point du jour.
-        "think": think,
-        "options": {"temperature": 0.2, "num_ctx": 16384},
-    }
+class LLMUnavailable(RuntimeError):
+    """Le modèle ne répond pas (serveur arrêté, modèle absent, quota dépassé...)."""
+
+
+def request_body(messages: list[dict], tools: list[dict] | None, reasoning: str) -> dict:
+    body = {"model": settings.llm_model, "messages": messages, "temperature": 0.2}
     if tools:
-        payload["tools"] = tools
-    return payload
+        body["tools"] = tools
+    if reasoning:
+        body["reasoning_effort"] = reasoning
+    return body
 
 
-def clean(text: str) -> str:
+def headers() -> dict:
+    return {"Authorization": f"Bearer {settings.llm_api_key}"} if settings.llm_api_key else {}
+
+
+def check(response: httpx.Response) -> dict:
+    """Traduit les erreurs courantes en message lisible, renvoie le message du modèle."""
+    if response.status_code == 429:
+        raise LLMUnavailable("Quota du modèle dépassé, réessaie dans une minute.")
+    if response.status_code in (401, 403):
+        raise LLMUnavailable("Clé API du modèle absente ou invalide (LLM_API_KEY).")
+    if response.status_code == 404:
+        raise LLMUnavailable(
+            f"Modèle {settings.llm_model} introuvable sur {settings.llm_base_url}."
+        )
+    response.raise_for_status()
+    return response.json()["choices"][0]["message"]
+
+
+def clean(text: str | None) -> str:
+    # Certains modèles écrivent leur raisonnement entre balises <think> dans la réponse.
     return THINK_RE.sub("", text or "").strip()
 
 
-def _ollama(system: str, user: str) -> tuple[str, str]:
-    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    # Long délai : au premier appel, le modèle se charge en mémoire GPU.
-    response = httpx.post(
-        f"{settings.ollama_url}/api/chat", json=ollama_payload(messages, think=True), timeout=900
-    )
-    response.raise_for_status()
-    return clean(response.json()["message"]["content"]), f"ollama/{settings.ollama_model}"
-
-
-def _anthropic(system: str, user: str) -> tuple[str, str]:
-    import anthropic  # dépendance optionnelle
-
-    client = anthropic.Anthropic()
-    response = client.messages.create(
-        model=settings.anthropic_model,
-        max_tokens=4000,
-        system=system,
-        messages=[{"role": "user", "content": user}],
-    )
-    text = "\n".join(b.text for b in response.content if b.type == "text")
-    return text, settings.anthropic_model
-
-
 def generate(system: str, user: str) -> tuple[str, str]:
-    """Renvoie (texte, nom du modèle)."""
-    if settings.llm_provider == "anthropic":
-        return _anthropic(system, user)
-    return _ollama(system, user)
+    """Une réponse simple, sans outils. Renvoie (texte, nom du modèle)."""
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    try:
+        # Long délai : en local, le premier appel charge le modèle en mémoire GPU.
+        response = httpx.post(
+            f"{settings.llm_base_url}/chat/completions",
+            json=request_body(messages, None, settings.llm_reasoning_brief),
+            headers=headers(),
+            timeout=900,
+        )
+    except httpx.ConnectError as exc:
+        raise LLMUnavailable(f"Le modèle ne répond pas sur {settings.llm_base_url}.") from exc
+    return clean(check(response).get("content")), settings.llm_model

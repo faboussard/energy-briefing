@@ -58,6 +58,7 @@ SCHEMA = [
     CREATE TABLE IF NOT EXISTS news (
         ts TIMESTAMP,
         source SYMBOL,
+        lang SYMBOL,
         title VARCHAR,
         link VARCHAR,
         summary VARCHAR

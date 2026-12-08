@@ -41,6 +41,16 @@ def paris_midnight_utc(day: date) -> datetime:
     return midnight.astimezone(UTC).replace(tzinfo=None)
 
 
+def _slot_hours(slots_in_day: int) -> float:
+    """Durée d'un créneau de prix, déduite du nombre de créneaux dans la journée.
+
+    Prix horaires jusqu'au 30 septembre 2025 (23 à 25 créneaux selon les changements
+    d'heure), au quart d'heure ensuite (92 à 100 créneaux). On ne mélange jamais les deux
+    dans une même journée, et on n'interpole pas l'historique horaire en quarts d'heure.
+    """
+    return 1.0 if slots_in_day <= 25 else 0.25
+
+
 def daily_power_range(zone: str, start: date, end: date) -> list[dict]:
     """Moyenne, minimum et maximum de chaque journée de Paris, de start à end inclus.
 
@@ -50,7 +60,8 @@ def daily_power_range(zone: str, start: date, end: date) -> list[dict]:
     rows = db.query(
         """
         SELECT ts, avg(price_eur_mwh) avg, min(price_eur_mwh) min, max(price_eur_mwh) max,
-               sum(CASE WHEN price_eur_mwh < 0 THEN 1 ELSE 0 END) negative_slots
+               sum(CASE WHEN price_eur_mwh < 0 THEN 1 ELSE 0 END) negative_slots,
+               count() slots
         FROM power_prices
         WHERE zone = %s AND ts >= %s AND ts < %s
         SAMPLE BY 1d ALIGN TO CALENDAR TIME ZONE 'Europe/Paris'
@@ -64,8 +75,7 @@ def daily_power_range(zone: str, start: date, end: date) -> list[dict]:
             "avg": _r(r["avg"]),
             "min": _r(r["min"], 2),  # 2 décimales : -0,01 €/MWh ne doit pas devenir -0,0
             "max": _r(r["max"], 2),
-            # Un créneau = un quart d'heure : on donne directement des heures.
-            "negative_hours": r["negative_slots"] / 4,
+            "negative_hours": r["negative_slots"] * _slot_hours(r["slots"]),
         }
         for r in rows
     ]
@@ -216,7 +226,10 @@ def storage_facts() -> list[dict]:
 
 
 def recent_news(hours: int = 48, limit: int = 15, keyword: str = "") -> list[dict]:
-    sql = "SELECT ts, source, title, link, summary FROM news WHERE ts >= dateadd('h', %s, now())"
+    sql = (
+        "SELECT ts, source, lang, title, link, summary FROM news "
+        "WHERE ts >= dateadd('h', %s, now())"
+    )
     params: list = [-hours]
     if keyword:
         sql += " AND (title ILIKE %s OR summary ILIKE %s)"
@@ -235,6 +248,7 @@ def recent_news(hours: int = 48, limit: int = 15, keyword: str = "") -> list[dic
             {
                 "published": published.strftime("%Y-%m-%d %H:%M"),
                 "source": r["source"],
+                "lang": r["lang"],
                 "title": r["title"],
                 "link": r["link"],
                 "summary": r["summary"],
@@ -251,4 +265,67 @@ def snapshot(today: date | None = None) -> dict:
         "gas": gas_facts(),
         "storage": storage_facts(),
         "news": recent_news(),
+    }
+
+
+COMPARE_METRICS = {
+    "power_FR": ("Électricité France", "€/MWh"),
+    "power_DE": ("Électricité Allemagne", "€/MWh"),
+    "ttf": ("Gaz TTF", "€/MWh"),
+    "storage_FR": ("Stockages de gaz France", "%"),
+    "storage_EU": ("Stockages de gaz UE", "%"),
+}
+
+
+def _rolling(points: list[tuple[str, float]], window: int) -> list[tuple[str, float]]:
+    """Moyenne mobile : lisse l'effet semaine / week-end des prix de l'électricité."""
+    out = []
+    for i in range(len(points)):
+        chunk = [v for _, v in points[max(0, i - window + 1) : i + 1]]
+        out.append((points[i][0], round(sum(chunk) / len(chunk), 2)))
+    return out
+
+
+def _series(metric: str, start: date, end: date) -> list[tuple[str, float]]:
+    if metric.startswith("power_"):
+        days = daily_power_range(metric.split("_")[1], start, end)
+        return _rolling([(d["day"], d["avg"]) for d in days], 7)
+    if metric == "ttf":
+        sql = (
+            "SELECT ts, close v FROM gas_prices WHERE contract = 'TTF front-month' "
+            "AND ts >= %s AND ts <= %s ORDER BY ts"
+        )
+        params = (start, end)
+    else:
+        sql = (
+            "SELECT ts, full_pct v FROM gas_storage WHERE country = %s "
+            "AND ts >= %s AND ts <= %s ORDER BY ts"
+        )
+        params = (metric.split("_")[1], start, end)
+    return [(r["ts"].date().isoformat(), round(r["v"], 2)) for r in db.query(sql, params)]
+
+
+def compare_year(metric: str, days: int = 365) -> dict:
+    """Les `days` derniers jours face à la même période un an plus tôt.
+
+    Électricité : décalage de 364 jours (52 semaines) pour comparer un lundi à un lundi,
+    plus une moyenne mobile sur 7 jours. Gaz et stockages : même date calendaire (365 jours).
+    """
+    label, unit = COMPARE_METRICS[metric]
+    shift = timedelta(days=364 if metric.startswith("power_") else 365)
+    end = paris_today()
+    start = end - timedelta(days=days)
+    current = _series(metric, start, end)
+    previous = [
+        ((date.fromisoformat(d) + shift).isoformat(), v)
+        for d, v in _series(metric, start - shift, end - shift)
+    ]
+    return {
+        "metric": metric,
+        "label": label,
+        "unit": unit,
+        "shift_days": shift.days,
+        "smoothed": metric.startswith("power_"),
+        "current": current,
+        "previous": previous,
     }
