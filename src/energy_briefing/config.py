@@ -38,6 +38,14 @@ class Settings:
     qdb_readonly_password: str = field(
         default_factory=lambda: _env("QDB_READONLY_PASSWORD", "reader")
     )
+    # Délai maximal d'une requête SQL (côté QuestDB, envoyé à chaque connexion) : une requête
+    # lourde du modèle ne peut pas monopoliser la base. Les requêtes du site durent < 1 s.
+    qdb_statement_timeout_ms: int = field(
+        default_factory=lambda: int(_env("QDB_STATEMENT_TIMEOUT_MS", "10000"))
+    )
+    qdb_connect_timeout_s: int = field(
+        default_factory=lambda: int(_env("QDB_CONNECT_TIMEOUT_S", "5"))
+    )
 
     # Sources
     entsoe_token: str = field(default_factory=lambda: _env("ENTSOE_TOKEN"))

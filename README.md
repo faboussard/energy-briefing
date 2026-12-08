@@ -60,13 +60,14 @@ AI Endpoints, Mistral…) avec sa clé `LLM_API_KEY`. Le code ne change pas.
 
 | Commande | Rôle |
 | --- | --- |
-| `uv run energy ingest --days N` | charge les N derniers jours (idempotent) |
+| `uv run energy ingest --days N` | charge les N derniers jours (idempotent) ; code de sortie 1 si une étape échoue |
 | `uv run energy backfill [--since AAAA-MM-JJ]` | charge tout l'historique, année par année |
 | `uv run energy brief [--dry-run]` | rédige le point du jour (`--dry-run` : affiche le prompt) |
 | `uv run energy daily` | ingest + brief, la tâche du matin ([crontab d'exemple](scripts/crontab.example)) |
 | `uv run energy mcp [--http]` | serveur MCP seul (stdio, ou HTTP sur le port 8001) |
 | `uv run energy web` | site + assistant |
-| `uv run pytest` / `uv run ruff check .` | tests / lint |
+| `uv run pytest` / `uv run ruff check .` | tests (dont intégration sur un QuestDB jetable, environ 15 s) / lint |
+| `uv run pytest -m "not integration"` | tests rapides seuls, sans Docker |
 
 Le serveur MCP se branche aussi sur Claude Code :
 `claude mcp add energie-marches -- uv --directory /chemin/vers/energy-briefing run energy mcp`.
@@ -76,13 +77,15 @@ Le serveur MCP se branche aussi sur Claude Code :
 | Fichier | Rôle |
 | --- | --- |
 | `src/energy_briefing/config.py` | Réglages lus dans les variables d'environnement et `.env` (clés, zones, modèle). |
-| `src/energy_briefing/sources/energy_charts.py` | Prix day-ahead via Energy-Charts (sans clé). Gère le changement de zone allemande de 2018 et les erreurs 429. |
+| `src/energy_briefing/sources/http.py` | Requêtes des sources : nouvel essai avec attente croissante sur 429, 5xx, délai dépassé ou coupure réseau. |
+| `src/energy_briefing/sources/energy_charts.py` | Prix day-ahead via Energy-Charts (sans clé). Gère le changement de zone allemande de 2018. |
 | `src/energy_briefing/sources/entsoe.py` | Prix day-ahead via ENTSO-E (jeton gratuit). Parseur XML maison, gère les courbes A03. |
 | `src/energy_briefing/sources/agsi.py` | Stockages de gaz par pays et UE via GIE AGSI+. |
 | `src/energy_briefing/sources/yahoo_ttf.py` | Clôtures TTF via Yahoo Finance (indicatif, non officiel). |
 | `src/energy_briefing/sources/news.py` | 9 flux RSS gratuits : titre, chapô, lien, langue. |
-| `src/energy_briefing/db.py` | Schéma QuestDB, écriture ILP, lecture SQL avec l'utilisateur en lecture seule. |
-| `src/energy_briefing/ingest.py` | Ingestion quotidienne (`run`) et import historique (`backfill`). Une source en panne n'arrête pas les autres. |
+| `src/energy_briefing/migrations.py` | Liste ordonnée des évolutions du schéma (tables, colonnes). |
+| `src/energy_briefing/db.py` | Application des migrations, écriture ILP, lecture SQL avec l'utilisateur en lecture seule et un délai maximal par requête. |
+| `src/energy_briefing/ingest.py` | Ingestion quotidienne (`run`) et import historique (`backfill`). Une source en panne n'arrête pas les autres ; chaque étape est notée dans `ingest_runs`. |
 | `src/energy_briefing/facts.py` | Tous les calculs : moyennes journalières, extrêmes, écarts, résumés de période, comparaisons N-1. |
 | `src/energy_briefing/briefing.py` | Prompt du point du jour, appel au modèle, stockage du texte et des faits utilisés. |
 | `src/energy_briefing/llm.py` | Client de l'API compatible OpenAI, avec messages d'erreur lisibles (quota, clé, modèle absent). |
@@ -91,7 +94,7 @@ Le serveur MCP se branche aussi sur Claude Code :
 | `src/energy_briefing/web/app.py` | API FastAPI : données des graphiques, point du jour, chat. |
 | `src/energy_briefing/web/static/index.html` | Le site : HTML, CSS et JavaScript sans framework, graphiques SVG dessinés à la main. |
 | `src/energy_briefing/cli.py` | La commande `energy`. |
-| `tests/` | Tests des parseurs sur des réponses enregistrées, découpage du backfill, durée des créneaux. |
+| `tests/` | Parseurs (réponses enregistrées), retry HTTP, et tests d'intégration sur un QuestDB jetable lancé par Docker : migrations, idempotence, corrections, permissions, délais, journal, faits, routes du site, outils MCP. |
 | `docker-compose.yml` / `Dockerfile` | QuestDB ; profil `full` avec Ollama, serveur MCP et site en conteneurs. |
 | `scripts/crontab.example` | Planification : point du jour à 7 h, prix du lendemain à 13 h 30. |
 
@@ -127,6 +130,27 @@ pour les prix). Recharger une période remplace les lignes au lieu de les dupliq
 relancer `ingest` ou `backfill` à volonté, et une correction publiée par une source écrase
 l'ancienne valeur.
 
+**Migrations de schéma.** `CREATE TABLE IF NOT EXISTS` ne fait jamais évoluer une table
+existante. Les évolutions sont donc des migrations numérotées (`migrations.py`), et la table
+`schema_migrations` retient celles déjà appliquées. QuestDB n'a pas de transaction sur le DDL :
+chaque instruction est écrite pour pouvoir être rejouée. Piège trouvé par les tests : sur une
+table WAL, QuestDB refuse `ADD COLUMN IF NOT EXISTS` quand la colonne existe déjà ; l'opération
+`AddColumn` vérifie donc la liste des colonnes avant l'`ALTER`.
+
+**Journal d'ingestion.** Chaque étape (une source, une zone ou un pays, une période) écrit une
+ligne dans `ingest_runs` : lignes écrites, durée, statut (`ok`, `partial`, `error`, `skipped`)
+et message d'erreur. Une tranche de backfill en échec n'arrête plus les suivantes.
+
+**Nouvel essai avec attente croissante.** Toutes les sources passent par `sources/http.py` :
+sur une erreur passagère (429, 500, 502, 503, 504, délai dépassé, connexion coupée), on attend
+puis on réessaie en doublant l'attente, en respectant l'en-tête `Retry-After`. Les autres
+erreurs (401, 404…) ne sont pas réessayées : elles ne se corrigent pas seules.
+
+**Délais des requêtes SQL.** Chaque connexion fixe `statement_timeout` (10 s par défaut,
+`QDB_STATEMENT_TIMEOUT_MS`) : QuestDB interrompt la requête au-delà. Le serveur a en plus un
+plafond pour tous les clients (`QDB_QUERY_TIMEOUT`, 30 s dans `docker-compose.yml`). Une
+requête lourde écrite par le modèle ne peut donc pas saturer la base.
+
 **Horodatages en UTC, journées de Paris.** On stocke tout en UTC, sans ambiguïté aux
 changements d'heure. Les agrégats journaliers utilisent
 `SAMPLE BY 1d ALIGN TO CALENDAR TIME ZONE 'Europe/Paris'` : une journée de livraison commence
@@ -142,7 +166,7 @@ journée : 23 à 25 = horaire, 92 à 100 = quart d'heure.
 
 **Import historique par année.** Energy-Charts limite le nombre de requêtes, pas leur taille :
 une année entière passe en une requête. Le backfill charge donc année par année (24 requêtes
-pour FR et DE depuis 2015), avec des pauses croissantes en cas d'erreur 429. La zone allemande
+pour FR et DE depuis 2015), avec des pauses croissantes en cas d'erreur 429 (jusqu'à 6 essais). La zone allemande
 change le 1er octobre 2018 (DE-AT-LU puis DE-LU) : le découpage coupe à cette date.
 
 **Données manquantes signalées, jamais comblées.** Si une source n'a pas de données pour un

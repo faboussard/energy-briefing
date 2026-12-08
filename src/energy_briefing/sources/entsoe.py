@@ -14,7 +14,7 @@ import re
 import xml.etree.ElementTree as ET
 from datetime import UTC, date, datetime, timedelta
 
-import httpx
+from energy_briefing.sources import http
 
 URL = "https://web-api.tp.entsoe.eu/api"
 SOURCE = "entsoe"
@@ -88,7 +88,7 @@ def fetch(zone: str, start: date, end: date, token: str) -> list[dict]:
         "periodStart": begin.strftime("%Y%m%d%H%M"),
         "periodEnd": stop.strftime("%Y%m%d%H%M"),
     }
-    response = httpx.get(URL, params=params, timeout=60)
+    response = http.get(URL, params=params, timeout=60)
     # Les erreurs métier (jeton invalide, pas de données) arrivent en XML avec un code 4xx.
     if response.status_code >= 400 and b"Acknowledgement" not in response.content:
         response.raise_for_status()

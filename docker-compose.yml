@@ -17,6 +17,9 @@ services:
       QDB_PG_READONLY_USER: ${QDB_READONLY_USER:-reader}
       QDB_PG_READONLY_PASSWORD: ${QDB_READONLY_PASSWORD:-reader}
       QDB_TELEMETRY_ENABLED: "false"
+      # Plafond de durée d'une requête, pour tous les clients (console comprise).
+      # Le code fixe en plus un délai plus court par connexion (QDB_STATEMENT_TIMEOUT_MS).
+      QDB_QUERY_TIMEOUT: ${QDB_QUERY_TIMEOUT:-30s}
     volumes:
       - questdb-data:/var/lib/questdb
     restart: unless-stopped

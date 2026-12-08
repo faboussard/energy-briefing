@@ -42,16 +42,17 @@ def main() -> None:
     p.add_argument("--port", type=int, default=8000)
 
     args = parser.parse_args()
+    # Code de sortie 1 si une étape d'ingestion échoue : la tâche planifiée peut alerter.
+    failed = False
 
     if args.command in ("ingest", "daily"):
         from energy_briefing import ingest
 
-        for step, result in ingest.run(days=args.days).items():
-            print(f"{step:<22} {result}")
+        failed = ingest.run(days=args.days, log=print).failed
     if args.command == "backfill":
         from energy_briefing import ingest
 
-        ingest.backfill(args.since)
+        failed = ingest.backfill(args.since).failed
     if args.command in ("brief", "daily"):
         from energy_briefing import briefing
         from energy_briefing.llm import LLMUnavailable
@@ -72,6 +73,9 @@ def main() -> None:
         import uvicorn
 
         uvicorn.run("energy_briefing.web.app:app", host=args.host, port=args.port)
+
+    if failed:
+        raise SystemExit("Au moins une étape d'ingestion a échoué (détail dans ingest_runs).")
 
 
 if __name__ == "__main__":

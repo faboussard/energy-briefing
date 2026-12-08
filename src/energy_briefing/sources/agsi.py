@@ -11,7 +11,7 @@ full et trend en % (trend = variation du taux de remplissage sur la journée).
 
 from datetime import UTC, date, datetime
 
-import httpx
+from energy_briefing.sources import http
 
 URL = "https://agsi.gie.eu/api"
 SOURCE = "agsi"
@@ -51,13 +51,9 @@ def fetch(country: str, start: date, end: date, api_key: str) -> list[dict]:
         params["type"] = "eu"
     else:
         params["country"] = country
-    # L'API est parfois lente (l'Allemagne compte des dizaines de sites) : 2 essais.
-    for attempt in range(2):
-        try:
-            response = httpx.get(URL, params=params, headers={"x-key": api_key}, timeout=90)
-            break
-        except httpx.TimeoutException:
-            if attempt == 1:
-                raise
+    # L'API est parfois lente (l'Allemagne compte des dizaines de sites) : long délai.
+    response = http.get(
+        URL, params=params, headers={"x-key": api_key}, timeout=90, attempts=3, base_delay=5
+    )
     response.raise_for_status()
     return parse(response.json(), country)

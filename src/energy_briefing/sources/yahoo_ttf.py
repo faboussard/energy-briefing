@@ -8,7 +8,7 @@ payantes. Les conditions d'utilisation de Yahoo interdisent la redistribution :
 
 from datetime import UTC, date, datetime, timedelta
 
-import httpx
+from energy_briefing.sources import http
 
 URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
 SOURCE = "yahoo (indicatif)"
@@ -47,11 +47,12 @@ def fetch(start: date, end: date, symbol: str = "TTF=F") -> list[dict]:
     """
     period1 = int(datetime(start.year, start.month, start.day, tzinfo=UTC).timestamp())
     period2 = int(datetime(end.year, end.month, end.day, tzinfo=UTC).timestamp()) + 86_400
-    response = httpx.get(
+    response = http.get(
         URL.format(symbol=symbol),
         params={"period1": period1, "period2": period2, "interval": "1d"},
         headers={"User-Agent": "Mozilla/5.0"},  # Yahoo refuse les clients sans User-Agent
         timeout=60,
+        attempts=3,
     )
     response.raise_for_status()
     return parse(response.json())

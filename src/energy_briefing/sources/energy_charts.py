@@ -6,10 +6,9 @@ lendemain. Licence CC BY 4.0 : citer la source (Bundesnetzagentur | SMARD.de via
 Sert de source par défaut tant qu'aucun jeton ENTSO-E n'est configuré.
 """
 
-import time
 from datetime import UTC, date, datetime
 
-import httpx
+from energy_briefing.sources import http
 
 URL = "https://api.energy-charts.info/price"
 SOURCE = "energy-charts"
@@ -45,17 +44,11 @@ def fetch(zone: str, start: date, end: date) -> list[dict]:
     """Prix de start à end inclus (horaires jusqu'en septembre 2025, puis au quart d'heure).
 
     start et end doivent être dans la même zone de marché (voir bidding_zone).
-    L'API limite le débit (erreur 429) : on attend de plus en plus longtemps avant de réessayer.
+    L'API limite le débit (erreur 429) : jusqu'à 6 essais, attentes de 5, 10, 20, 40 et 60 s.
     """
     params = {"bzn": bidding_zone(zone, start), "start": start.isoformat(), "end": end.isoformat()}
-    for wait in (0, 5, 15, 30, 60):
-        time.sleep(wait)
-        response = httpx.get(URL, params=params, timeout=60)
-        if response.status_code == 429:
-            continue
-        if response.status_code == 404:  # « No content available » : journée absente de la source
-            return []
-        response.raise_for_status()
-        return parse(response.json(), zone)
+    response = http.get(URL, params=params, timeout=60, attempts=6, base_delay=5)
+    if response.status_code == 404:  # « No content available » : journée absente de la source
+        return []
     response.raise_for_status()
-    return []
+    return parse(response.json(), zone)

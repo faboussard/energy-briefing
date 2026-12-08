@@ -36,6 +36,7 @@ Pas encore poussé.
 | Site + assistant | `uv run energy web` → http://127.0.0.1:8000 (`/#assistant` ouvre le chat) |
 | Serveur MCP seul | `uv run energy mcp` (stdio) / `--http` (port 8001) |
 | Tests / lint | `uv run pytest` / `uv run ruff check .` |
+| Tests rapides (sans Docker) | `uv run pytest -m "not integration"` |
 
 Requêtes manuelles : console QuestDB sur http://127.0.0.1:9000, ou en Python :
 
@@ -78,7 +79,16 @@ db.query("SELECT * FROM power_prices LATEST ON ts PARTITION BY zone")
   `facts.paris_midnight_utc(day)` pour les bornes.
 - QuestDB n'accepte pas de paramètre lié dans `table_columns(...)` : liste blanche puis littéral.
 - Pas de `DELETE` dans QuestDB : pour vider une table de travail, `DROP TABLE` puis
-  `db.create_schema()`.
+  `db.migrate(replay=True)` (sans `replay`, la table supprimée n'est pas recréée).
+- Schéma : toute évolution = nouvelle migration en fin de `migrations.py`, jamais modifier
+  une migration livrée. Colonne : `AddColumn(...)`, pas `ADD COLUMN IF NOT EXISTS` (refusé
+  par QuestDB sur une table WAL quand la colonne existe).
+- Tables WAL : une écriture ILP est visible après quelques ms. Dans les tests, utiliser
+  `conftest.write` / `wait_applied()` avant de relire.
+- Tests d'intégration : conteneur `questdb/questdb:10.2.0` jetable, ports aléatoires (ne touche
+  pas la base de dev). L'image doit être présente : les tests ne la téléchargent pas.
+- Toute nouvelle source passe par `sources/http.get` (retry) et s'enregistre dans le journal
+  via `ingest.Journal.step`.
 - Le TTF (Yahoo) est non officiel et non redistribuable : `PUBLISH_TTF=false` par défaut le retire du site, du point du jour et du SQL de l'assistant. Ne pas le réactiver en production.
 
 ## Git

@@ -30,3 +30,12 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+markers = [
+    "integration: tests sur un QuestDB jetable lancé par Docker (uv run pytest -m 'not integration' pour les ignorer)",
+]
+filterwarnings = [
+    # Les tests créent beaucoup d'écrivains ILP en peu de temps ; l'ingestion réelle, non.
+    "ignore:questdb.Sender. Detected a burst of reconnections:UserWarning",
+]

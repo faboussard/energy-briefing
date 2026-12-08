@@ -13,6 +13,8 @@ from datetime import UTC, datetime
 import feedparser
 import httpx
 
+from energy_briefing.sources import http
+
 # Uniquement des sources gratuites, en accès libre (pas de paywall).
 # (nom, langue, URL du flux)
 FEEDS = [
@@ -26,6 +28,7 @@ FEEDS = [
     ("World Nuclear News", "en", "https://www.world-nuclear-news.org/rss"),
     ("The Guardian – Energy", "en", "https://www.theguardian.com/environment/energy/rss"),
 ]
+SOURCE = "rss"  # nom de la source dans le journal ingest_runs
 MAX_PER_FEED = 25  # certains flux renvoient des centaines d'articles
 MAX_SUMMARY = 600
 
@@ -60,9 +63,8 @@ def fetch(feeds: list[tuple[str, str, str]] = FEEDS) -> tuple[list[dict], list[s
     rows, errors = [], []
     for source, lang, url in feeds:
         try:
-            response = httpx.get(
-                url, headers={"User-Agent": "Mozilla/5.0"}, timeout=30, follow_redirects=True
-            )
+            # 2 essais seulement : un flux en panne ne doit pas retarder les autres.
+            response = http.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=30, attempts=2)
             response.raise_for_status()
             rows.extend(parse(response.content, source, lang))
         except httpx.HTTPError as exc:

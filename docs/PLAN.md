@@ -29,19 +29,20 @@ passer à la suivante.
 | --- | --- | --- | --- |
 | 1 | Le TTF Yahoo est affiché sur le site alors que sa redistribution n'est pas autorisée | **corrigé** (`PUBLISH_TTF`) | — |
 | 2 | Chat public sans limitation de débit, quota, ni plafond de taille global | bloquant | 7 |
-| 3 | L'outil `run_query` laisse le modèle exécuter du SQL libre (lecture seule, mais une requête lourde peut saturer QuestDB) ; pas de timeout de requête | bloquant | 2 et 7 |
+| 3 | L'outil `run_query` laisse le modèle exécuter du SQL libre (lecture seule, mais une requête lourde peut saturer QuestDB) ; pas de timeout de requête | timeout **corrigé** (phase 2) ; retrait en public : phase 7 | 7 |
 | 4 | Les résumés d'actualités (contenu externe) arrivent dans le prompt sans être délimités comme données non fiables | important | 5 et 7 |
 | 5 | Mots de passe QuestDB par défaut (`admin/quest`, `reader/reader`) | bloquant en production | 6 |
-| 6 | Pas de migrations de schéma : `CREATE TABLE IF NOT EXISTS` ne fait pas évoluer une table existante (la colonne `news.lang` a demandé un `DROP TABLE`) | important | 2 |
-| 7 | Pas de journal des exécutions d'ingestion, ni d'indicateur de fraîcheur, ni de suivi des jours manquants | important | 2 |
-| 8 | `ingest.run` utilise `date.today()` (fuseau de la machine) au lieu de la date de Paris | mineur | 2 |
+| 6 | Pas de migrations de schéma : `CREATE TABLE IF NOT EXISTS` ne fait pas évoluer une table existante (la colonne `news.lang` a demandé un `DROP TABLE`) | **corrigé** (phase 2) | — |
+| 7 | Pas de journal des exécutions d'ingestion, ni d'indicateur de fraîcheur, ni de suivi des jours manquants | journal **corrigé** (phase 2) ; fraîcheur et trous : phases 3 et 5 | 3 et 5 |
+| 8 | `ingest.run` utilise `date.today()` (fuseau de la machine) au lieu de la date de Paris | **corrigé** (phase 2) | — |
 | 9 | Le backfill est idempotent mais ni reprenable finement (`--resume`), ni filtrable par source, et sans commande `status` | moyen | 3 |
 | 10 | Les API du site plafonnent à 365 jours ; pas de choix de période ni d'agrégation | moyen | 5 |
 | 11 | Qualité éditoriale insuffisante avec Qwen3 8B : causalités inventées ou inversées malgré les consignes | important | 5 |
-| 12 | Tests limités aux parseurs : aucun test d'API, d'intégration QuestDB, de permissions ni de reprise | important | 2 |
+| 12 | Tests limités aux parseurs : aucun test d'API, d'intégration QuestDB, de permissions ni de reprise | **corrigé** (phase 2) ; reprise : phase 3 | 3 |
 | 13 | Pas de health checks Docker, de logs structurés, de sauvegardes ni d'alerte | bloquant en production | 6 |
 | 14 | Trous de données de la source (ex. Energy-Charts n'a pas le 21/11/2026) : à combler par ENTSO-E | moyen | 3 |
 | 15 | `index.html` fait environ 900 lignes (HTML, CSS, JS) : à découper avant d'ajouter beaucoup de graphiques | mineur | 5 |
+| 16 | `ingest.run` appelait `yahoo_ttf.fetch(days)` au lieu de `fetch(start, end)` : l'étape TTF du `daily` échouait à chaque fois (seul le backfill chargeait le TTF) | **corrigé** (phase 2) | — |
 
 ## Phase 2 : fiabiliser QuestDB, l'ingestion et les tests
 
@@ -62,6 +63,27 @@ passer à la suivante.
    transmis au modèle.
 
 Livrable : `uv run pytest` couvre parseurs, faits, API et permissions.
+
+### Bilan (8 décembre 2026) : phase 2 faite
+
+| Point | Réalisation |
+| --- | --- |
+| Migrations | `migrations.py` (2 migrations : tables initiales, `ingest_runs`) + `schema_migrations` ; `db.migrate(replay=True)` recrée une table supprimée. Appliqué à la base de dev sans perte. |
+| Journal | `ingest_runs` : commande, jeu de données, source, période, lignes, durée, statut (`ok`, `partial`, `error`, `skipped`), message. Une tranche de backfill en échec n'arrête plus les suivantes ; `energy ingest` / `backfill` sortent en code 1 si une étape échoue. |
+| Retry | `sources/http.py` pour les 5 sources : 429, 5xx, délai dépassé, coupure ; attente doublée à chaque essai, `Retry-After` respecté. |
+| Timeout | `statement_timeout` par connexion (10 s) + `QDB_QUERY_TIMEOUT` serveur (30 s). Le conteneur QuestDB de dev doit être recréé pour prendre le second (`docker compose up -d`). |
+| Date de Paris | `paris_today()` dans `ingest.run` et `backfill`. |
+| Tests | 58 tests (≈ 15 s) dont 39 sur un QuestDB jetable. `-m "not integration"` : 19 tests sans Docker. |
+
+Constats faits par les tests :
+- QuestDB 10.2 refuse `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` sur une table WAL quand la
+  colonne existe déjà : d'où l'opération `AddColumn`, qui vérifie avant.
+- `reader` : `INSERT`, `UPDATE`, `ALTER`, `DROP`, `TRUNCATE`, `CREATE` refusés
+  (« Write permission denied ») ; `DELETE` n'existe pas dans QuestDB (erreur de syntaxe).
+- QuestDB respecte le paramètre de session `statement_timeout` envoyé par psycopg.
+
+Non fait (hors périmètre, prévu plus loin) : `energy status` et `--resume` (phase 3, s'appuient
+sur `ingest_runs`), indicateur de fraîcheur sur le site (phase 5).
 
 ## Phase 3 : import historique et comparaisons
 

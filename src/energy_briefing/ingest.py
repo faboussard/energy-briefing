@@ -2,53 +2,142 @@
 
 Une source en panne (API indisponible, clé absente) n'empêche pas les autres :
 chaque étape est isolée et le rapport final dit ce qui a marché.
+
+Chaque étape est aussi notée dans la table ingest_runs (source, période, lignes écrites,
+durée, statut, erreur), dès qu'elle se termine : un backfill interrompu laisse la trace des
+tranches déjà chargées. C'est la base de `energy status`, de `--resume` et de l'indicateur
+de fraîcheur du site.
+
+Les dates sont celles de Paris (paris_today) : à 0 h 30 à Paris, la machine en UTC est
+encore la veille, et le prix du lendemain serait demandé un jour trop tôt.
 """
 
-from datetime import date, timedelta
+import sys
+import time
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
 
 from energy_briefing import db
 from energy_briefing.config import settings
+from energy_briefing.facts import paris_today
 from energy_briefing.sources import agsi, energy_charts, entsoe, news, yahoo_ttf
 
-
-def _step(report: dict, name: str, func) -> None:
-    try:
-        report[name] = func()
-    except Exception as exc:  # noqa: BLE001 - on veut continuer quoi qu'il arrive
-        report[name] = f"ERREUR {type(exc).__name__} : {exc}"
+OK, PARTIAL, ERROR, SKIPPED = "ok", "partial", "error", "skipped"
 
 
-def run(days: int = 10, today: date | None = None) -> dict:
+def _midnight(day: date) -> datetime:
+    return datetime(day.year, day.month, day.day, tzinfo=UTC)
+
+
+class Journal:
+    """Exécute les étapes d'une commande et les enregistre dans ingest_runs."""
+
+    def __init__(self, command: str, log: Callable[[str], None] | None = None) -> None:
+        self.command = command
+        self.log = log
+        self.entries: list[dict] = []
+
+    def step(
+        self, dataset: str, source: str, first: date, last: date, func: Callable[[], object]
+    ) -> dict:
+        """func renvoie le nombre de lignes écrites, ou (lignes, message) pour un succès partiel.
+
+        Une exception est notée en erreur, sans interrompre la commande.
+        """
+        started = datetime.now(UTC)
+        clock = time.perf_counter()
+        rows, status, message = 0, OK, ""
+        try:
+            result = func()
+            if isinstance(result, tuple):
+                rows, message = result
+                status = PARTIAL if message else OK
+            else:
+                rows = result
+        except Exception as exc:  # noqa: BLE001 - on veut continuer quoi qu'il arrive
+            status, message = ERROR, f"{type(exc).__name__} : {exc}"
+        return self._record(started, clock, dataset, source, first, last, rows, status, message)
+
+    def skip(self, dataset: str, source: str, first: date, last: date, reason: str) -> dict:
+        started = datetime.now(UTC)
+        return self._record(
+            started, time.perf_counter(), dataset, source, first, last, 0, SKIPPED, reason
+        )
+
+    def _record(self, started, clock, dataset, source, first, last, rows, status, message):
+        entry = {
+            "ts": started,
+            "command": self.command,
+            "dataset": dataset,
+            "source": source,
+            "period_start": _midnight(first),
+            "period_end": _midnight(last),
+            "rows_written": rows,
+            "duration_s": round(time.perf_counter() - clock, 3),
+            "status": status,
+            "message": message[:2000] or None,
+        }
+        self.entries.append(entry)
+        try:
+            db.write_rows(
+                "ingest_runs", [entry], symbols=("command", "dataset", "source", "status")
+            )
+        except Exception as exc:  # noqa: BLE001 - le journal ne doit pas bloquer l'ingestion
+            print(f"journal ingest_runs non écrit : {exc}", file=sys.stderr)
+        if self.log:
+            self.log(format_entry(entry))
+        return entry
+
+    @property
+    def failed(self) -> bool:
+        return any(e["status"] == ERROR for e in self.entries)
+
+
+def format_entry(entry: dict) -> str:
+    period = f"{entry['period_start']:%Y-%m-%d} -> {entry['period_end']:%Y-%m-%d}"
+    line = f"{entry['dataset']:<12} {period}  {entry['status']:<7} {entry['rows_written']:>7}"
+    return f"{line}  {entry['message']}" if entry["message"] else line
+
+
+def _power_source() -> str:
+    return entsoe.SOURCE if settings.entsoe_token else energy_charts.SOURCE
+
+
+def _fetch_power(zone: str, first: date, last: date) -> list[dict]:
+    if settings.entsoe_token:
+        return entsoe.fetch(zone, first, last, settings.entsoe_token)
+    return energy_charts.fetch(zone, first, last)
+
+
+def run(days: int = 10, today: date | None = None, log=None) -> Journal:
     """Charge les `days` derniers jours (et les prix de demain s'ils sont publiés)."""
-    today = today or date.today()
+    today = today or paris_today()
     start = today - timedelta(days=days)
     tomorrow = today + timedelta(days=1)
-    db.create_schema()
-    report: dict[str, object] = {}
+    db.migrate(log=log)
+    journal = Journal("ingest", log)
 
     for zone in settings.power_zones:
-        if settings.entsoe_token:
 
-            def power(zone=zone):
-                rows = entsoe.fetch(zone, start, tomorrow, settings.entsoe_token)
-                return db.write_rows("power_prices", rows, symbols=("zone", "source"))
-        else:
+        def power(zone=zone):
+            rows = _fetch_power(zone, start, tomorrow)
+            return db.write_rows("power_prices", rows, symbols=("zone", "source"))
 
-            def power(zone=zone):
-                rows = energy_charts.fetch(zone, start, tomorrow)
-                return db.write_rows("power_prices", rows, symbols=("zone", "source"))
+        journal.step(f"power_{zone}", _power_source(), start, tomorrow, power)
 
-        _step(report, f"électricité {zone}", power)
-
-    _step(
-        report,
-        "gaz TTF",
-        lambda: db.write_rows("gas_prices", yahoo_ttf.fetch(days), symbols=("contract", "source")),
+    journal.step(
+        "ttf",
+        yahoo_ttf.SOURCE,
+        start,
+        today,
+        lambda: db.write_rows(
+            "gas_prices", yahoo_ttf.fetch(start, today), symbols=("contract", "source")
+        ),
     )
 
     for country in settings.storage_countries:
         if not settings.agsi_key:
-            report[f"stockage {country}"] = "ignoré : pas de clé AGSI_API_KEY"
+            journal.skip(f"storage_{country}", agsi.SOURCE, start, today, "pas de clé AGSI_API_KEY")
             continue
 
         def storage(country=country):
@@ -58,15 +147,16 @@ def run(days: int = 10, today: date | None = None) -> dict:
             rows += agsi.fetch(country, last_year - timedelta(days=7), last_year, settings.agsi_key)
             return db.write_rows("gas_storage", rows, symbols=("country", "source"))
 
-        _step(report, f"stockage {country}", storage)
+        journal.step(f"storage_{country}", agsi.SOURCE, start, today, storage)
 
     def articles():
         rows, errors = news.fetch()
-        written = db.write_rows("news", rows, symbols=("source", "lang"))
-        return f"{written} (erreurs : {'; '.join(errors)})" if errors else written
+        if not rows and errors:
+            raise RuntimeError("; ".join(errors))
+        return db.write_rows("news", rows, symbols=("source", "lang")), "; ".join(errors)
 
-    _step(report, "actualités", articles)
-    return report
+    journal.step("news", news.SOURCE, today, today, articles)
+    return journal
 
 
 def _years(start: date, end: date):
@@ -85,33 +175,46 @@ def _years(start: date, end: date):
         current = date(current.year + 1, 1, 1)
 
 
-def backfill(since: date, today: date | None = None, log=print) -> None:
-    """Charge tout l'historique depuis `since`, année par année (rejouable sans doublon)."""
-    today = today or date.today()
-    db.create_schema()
+def backfill(since: date, today: date | None = None, log=print) -> Journal:
+    """Charge tout l'historique depuis `since`, tranche par tranche (rejouable sans doublon).
+
+    Une tranche en échec est notée dans ingest_runs et n'arrête pas les suivantes.
+    """
+    today = today or paris_today()
+    db.migrate(log=log)
+    journal = Journal("backfill", log)
 
     for zone in settings.power_zones:
-        total = 0
         for first, last in _years(since, today):
-            if settings.entsoe_token:
-                rows = entsoe.fetch(zone, first, last, settings.entsoe_token)
-            else:
-                rows = energy_charts.fetch(zone, first, last)
-            total += db.write_rows("power_prices", rows, symbols=("zone", "source"))
-            log(f"électricité {zone} {first} -> {last} : {len(rows)} prix")
-        log(f"électricité {zone} : {total} prix au total")
 
-    rows = yahoo_ttf.fetch(since, today)
-    log(f"gaz TTF : {db.write_rows('gas_prices', rows, symbols=('contract', 'source'))} séances")
+            def power(zone=zone, first=first, last=last):
+                rows = _fetch_power(zone, first, last)
+                return db.write_rows("power_prices", rows, symbols=("zone", "source"))
 
-    if not settings.agsi_key:
-        log("stockages : ignorés (pas de clé AGSI_API_KEY)")
-        return
+            journal.step(f"power_{zone}", _power_source(), first, last, power)
+
+    journal.step(
+        "ttf",
+        yahoo_ttf.SOURCE,
+        since,
+        today,
+        lambda: db.write_rows(
+            "gas_prices", yahoo_ttf.fetch(since, today), symbols=("contract", "source")
+        ),
+    )
+
     for country in settings.storage_countries:
-        total, first = 0, since
+        if not settings.agsi_key:
+            journal.skip(f"storage_{country}", agsi.SOURCE, since, today, "pas de clé AGSI_API_KEY")
+            continue
+        first = since
         while first <= today:  # l'API renvoie au plus 300 jours par page
             last = min(first + timedelta(days=299), today)
-            rows = agsi.fetch(country, first, last, settings.agsi_key)
-            total += db.write_rows("gas_storage", rows, symbols=("country", "source"))
+
+            def storage(country=country, first=first, last=last):
+                rows = agsi.fetch(country, first, last, settings.agsi_key)
+                return db.write_rows("gas_storage", rows, symbols=("country", "source"))
+
+            journal.step(f"storage_{country}", agsi.SOURCE, first, last, storage)
             first = last + timedelta(days=1)
-        log(f"stockages {country} : {total} jours")
+    return journal
