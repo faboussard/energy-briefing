@@ -18,6 +18,13 @@ class LLMUnavailable(RuntimeError):
     """Le modèle ne répond pas (serveur arrêté, modèle absent, quota dépassé...)."""
 
 
+# Connexion : 5 s. Si le PC du modèle est éteint, le tunnel WireGuard ne répond pas du tout
+# (pas de refus, les paquets se perdent) : sans ce délai court, on attendrait 15 minutes.
+# Réponse : long délai, le premier appel charge le modèle en mémoire GPU.
+TIMEOUT = httpx.Timeout(900, connect=5)
+UNREACHABLE = (httpx.ConnectError, httpx.ConnectTimeout)
+
+
 def request_body(messages: list[dict], tools: list[dict] | None, reasoning: str) -> dict:
     body = {"model": settings.llm_model, "messages": messages, "temperature": 0.2}
     if tools:
@@ -54,13 +61,12 @@ def generate(system: str, user: str) -> tuple[str, str]:
     """Une réponse simple, sans outils. Renvoie (texte, nom du modèle)."""
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     try:
-        # Long délai : en local, le premier appel charge le modèle en mémoire GPU.
         response = httpx.post(
             f"{settings.llm_base_url}/chat/completions",
             json=request_body(messages, None, settings.llm_reasoning_brief),
             headers=headers(),
-            timeout=900,
+            timeout=TIMEOUT,
         )
-    except httpx.ConnectError as exc:
+    except UNREACHABLE as exc:
         raise LLMUnavailable(f"Le modèle ne répond pas sur {settings.llm_base_url}.") from exc
     return clean(check(response).get("content")), settings.llm_model

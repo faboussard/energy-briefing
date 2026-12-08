@@ -6,3 +6,5 @@ __pycache__/
 # Clés API : ne jamais committer
 .env
 logs/*.log
+# Sauvegardes de production (scripts/job.sh backup)
+backups/

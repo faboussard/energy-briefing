@@ -333,3 +333,35 @@ def compare_year(metric: str, days: int = 365) -> dict:
         "current": current,
         "previous": previous,
     }
+
+
+def monthly_power(zone: str) -> list[tuple[str, float]]:
+    """Prix moyen de chaque mois depuis le début de l'historique (2015), mois de Paris.
+
+    Moyenne des créneaux du mois : tous les créneaux d'un mois ont la même durée (horaire
+    jusqu'en septembre 2025, quart d'heure ensuite), c'est donc une moyenne pondérée par le
+    temps. Le mois en cours est partiel. Agrégé dans QuestDB : 144 points transférés au lieu
+    de 136 000 prix.
+    """
+    rows = db.query(
+        """
+        SELECT ts, avg(price_eur_mwh) avg FROM power_prices WHERE zone = %s
+        SAMPLE BY 1M ALIGN TO CALENDAR TIME ZONE 'Europe/Paris'
+        ORDER BY ts
+        """,
+        (zone,),
+    )
+    return [(paris_day(r["ts"]).isoformat(), round(r["avg"], 1)) for r in rows]
+
+
+def weekly_storage(country: str) -> list[tuple[str, float]]:
+    """Remplissage moyen des stockages de gaz par semaine, depuis 2015 (en %)."""
+    rows = db.query(
+        """
+        SELECT ts, avg(full_pct) v FROM gas_storage WHERE country = %s
+        SAMPLE BY 7d ALIGN TO CALENDAR
+        ORDER BY ts
+        """,
+        (country,),
+    )
+    return [(r["ts"].date().isoformat(), round(r["v"], 2)) for r in rows]

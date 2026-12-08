@@ -28,10 +28,10 @@ passer à la suivante.
 | # | Problème | Gravité | Phase |
 | --- | --- | --- | --- |
 | 1 | Le TTF Yahoo est affiché sur le site alors que sa redistribution n'est pas autorisée | **corrigé** (`PUBLISH_TTF`) | — |
-| 2 | Chat public sans limitation de débit, quota, ni plafond de taille global | bloquant | 7 |
-| 3 | L'outil `run_query` laisse le modèle exécuter du SQL libre (lecture seule, mais une requête lourde peut saturer QuestDB) ; pas de timeout de requête | timeout **corrigé** (phase 2) ; retrait en public : phase 7 | 7 |
+| 2 | Chat public sans limitation de débit, quota, ni plafond de taille global | **corrigé** (phase 6) : limites par visiteur et par jour, délai par question | — |
+| 3 | L'outil `run_query` laisse le modèle exécuter du SQL libre (lecture seule, mais une requête lourde peut saturer QuestDB) ; pas de timeout de requête | timeout **corrigé** (phase 2) ; SQL libre retiré en public (`CHAT_SQL_TOOLS=false`, phase 6) | — |
 | 4 | Les résumés d'actualités (contenu externe) arrivent dans le prompt sans être délimités comme données non fiables | important | 5 et 7 |
-| 5 | Mots de passe QuestDB par défaut (`admin/quest`, `reader/reader`) | bloquant en production | 6 |
+| 5 | Mots de passe QuestDB par défaut (`admin/quest`, `reader/reader`) | **corrigé** en production (`.env` du VPS, phase 6) | — |
 | 6 | Pas de migrations de schéma : `CREATE TABLE IF NOT EXISTS` ne fait pas évoluer une table existante (la colonne `news.lang` a demandé un `DROP TABLE`) | **corrigé** (phase 2) | — |
 | 7 | Pas de journal des exécutions d'ingestion, ni d'indicateur de fraîcheur, ni de suivi des jours manquants | journal **corrigé** (phase 2) ; fraîcheur et trous : phases 3 et 5 | 3 et 5 |
 | 8 | `ingest.run` utilise `date.today()` (fuseau de la machine) au lieu de la date de Paris | **corrigé** (phase 2) | — |
@@ -39,9 +39,15 @@ passer à la suivante.
 | 10 | Les API du site plafonnent à 365 jours ; pas de choix de période ni d'agrégation | moyen | 5 |
 | 11 | Qualité éditoriale insuffisante avec Qwen3 8B : causalités inventées ou inversées malgré les consignes | important | 5 |
 | 12 | Tests limités aux parseurs : aucun test d'API, d'intégration QuestDB, de permissions ni de reprise | **corrigé** (phase 2) ; reprise : phase 3 | 3 |
-| 13 | Pas de health checks Docker, de logs structurés, de sauvegardes ni d'alerte | bloquant en production | 6 |
+| 13 | Pas de health checks Docker, de logs structurés, de sauvegardes ni d'alerte | **corrigé** (phase 6) | — |
 | 14 | Trous de données de la source (ex. Energy-Charts n'a pas le 21/11/2026) : à combler par ENTSO-E | moyen | 3 |
 | 15 | `index.html` fait environ 900 lignes (HTML, CSS, JS) : à découper avant d'ajouter beaucoup de graphiques | mineur | 5 |
+| 17 | Assistant : « le prix de demain n'a pas été publié » alors qu'il l'était. Le modèle appelait `market_snapshot(day=demain)` et lisait `"tomorrow": null` (le surlendemain) | **corrigé** : date future ramenée à aujourd'hui, absences écrites en toutes lettres, règle « je ne trouve pas » | — |
+| 18 | Point du jour : « Aucune donnée sur le prix TTF », « aucune donnée sur les stockages » (clé `gas` vide mal lue), fautes (« le prix moyenne ») | **corrigé** : prompt sans TTF quand il n'est pas publié, relecture avec garde-fou sur les chiffres | — |
+| 19 | Le serveur MCP lancé par le site ne recevait pas les variables QDB_* (SDK MCP) : assistant cassé en conteneur | **corrigé** (`chat.mcp_env`) | — |
+| 20 | `max(ts)` sur table vide : erreur 500 sur `/api/power/intraday` avec une base neuve | **corrigé** | — |
+| 21 | Page : un bloc en erreur affichait le message technique (« Cannot read properties of null… ») et bloquait toute la page ; « Lancez `uv run energy brief` » montré au public | **corrigé** : chaque bloc se charge seul et affiche « Données non disponibles pour le moment. », détail dans la console |
+| 22 | Historique depuis 2015 non visible sur le site | **corrigé** : section « Depuis 2015 » (prix mensuel FR, stockages hebdomadaires FR/UE, `/api/history`, agrégats `SAMPLE BY`) |
 | 16 | `ingest.run` appelait `yahoo_ttf.fetch(days)` au lieu de `fetch(start, end)` : l'étape TTF du `daily` échouait à chaque fois (seul le backfill chargeait le TTF) | **corrigé** (phase 2) | — |
 
 ## Phase 2 : fiabiliser QuestDB, l'ingestion et les tests
@@ -125,6 +131,21 @@ source pendant cette phase ; ce tableau est une hypothèse de travail, pas une c
 | 3 | Eurostat, ACER | statistiques et rapports (mensuels, annuels) | réutilisation autorisée avec attribution, à confirmer |
 | — | Prix du carbone (EUA), PEG | — | pas de source gratuite connue, ne pas inventer |
 
+**Recherche sur les prix du gaz (8 décembre 2026)** : licences lues sur les pages officielles.
+
+| Source | Données | Republication | Remarque |
+| --- | --- | --- | --- |
+| **Insee**, série 010767333 | TTF (ICE, mois suivant), moyenne **mensuelle**, €/MWh, depuis 2015 | **oui** : Licence Ouverte 2.0, « Source : Insee » + date de mise à jour | API SDMX sans clé ; décalage d'un mois |
+| **SDES** (DiDo), « Conjoncture mensuelle de l'énergie », fichier prix de gros | PEG (et NBP) **mensuels**, €/MWh, depuis 2011 | **oui** : licence ouverte, source et date | CSV sans clé ; décalage de deux mois |
+| **ACER**, LNG Price Assessment | prix du GNL **quotidien** (NO, Sud, UE) et écart GNL − TTF, €/MWh, depuis 2023 | **incertain** : l'avis juridique contient une autorisation et une interdiction | demander une confirmation écrite ; ne jamais reconstituer le TTF |
+| CRE, référence de coût d'approvisionnement | valeur mensuelle | oui, mais « sans altération » | à citer en texte avec lien |
+| FMI / FRED (PNGASEUUSDM) | mensuel, USD/MMBtu | non commercial seulement | amont non vérifié |
+| THE, EEX | prix quotidiens PEG / THE | **non** sans accord écrit ou licence payante | — |
+
+Recommandation : **Insee (TTF mensuel)** d'abord, puis **SDES (PEG mensuel)**. Il n'existe pas
+de prix quotidien du gaz à la fois gratuit et clairement republiable ; l'ACER est la seule
+piste quotidienne, sous réserve de confirmation.
+
 **Décision TTF** (prise, voir plus bas) : TTF Yahoo retiré du site public ; série de la Banque
 mondiale publiée seulement après confirmation de sa licence.
 
@@ -182,6 +203,21 @@ quotidienne de QuestDB vers un Object Storage hors du VPS, procédure de restaur
 alerte (mail ou ntfy) si le point du jour échoue ou si le disque dépasse 80 %. Livrable :
 `DEPLOYMENT.md`, avec DNS, HTTPS, secrets, mise à jour et restauration.
 
+### Bilan (8 décembre 2026) : phase 6 préparée, testée en local
+
+Fait : `docker-compose.prod.yml` (Caddy HTTPS, QuestDB privé avec mots de passe, healthchecks,
+journaux JSON avec rotation, conteneur `jobs`), `deploy/Caddyfile` (en-têtes de sécurité,
+`/healthz` et `/docs` masqués), `scripts/job.sh` (tâches + alertes ntfy + disque),
+`scripts/crontab.prod.example`, `energy backup` / `restore`, `brief --if-missing`, délai de
+connexion de 5 s au modèle (PC éteint), polices hébergées par le site (RGPD), guide
+`DEPLOYMENT.md`. Option (b) retenue : limites de l'assistant dès la mise en ligne
+(10 questions/heure/visiteur, 200/jour, 2 en parallèle, 120 s, SQL libre retiré).
+
+Pile complète testée en local (`localhost`, certificat interne) : HTTPS, en-têtes, 429 après
+10 questions, 503 générique modèle éteint, ingestion et sauvegarde dans les conteneurs.
+
+Reste à faire par Fanny : commander le VPS et le domaine, puis suivre `DEPLOYMENT.md`.
+
 ## Phase 7 : assistant public
 
 - Limitation par IP (par exemple 10 questions par heure) et quota global journalier, avec un
@@ -198,7 +234,7 @@ alerte (mail ou ntfy) si le point du jour échoue ou si le disque dépasse 80 %.
 
 | Sujet | Décision |
 | --- | --- |
-| Nom de domaine | `energy-briefing.fr` (libre d'après le DNS, à confirmer à la commande chez OVH). Sans domaine, le VPS a un nom en `vps.ovh.net` utilisable avec HTTPS. |
+| Nom de domaine | **« marché-data »** (remplace `energy-briefing.fr`). Le 8/12/2026, les registres (RDAP AFNIC et Verisign) ne connaissent ni `marche-data.fr`, ni `marché-data.fr` (`xn--march-data-f7a.fr`), ni `marche-data.com` : libres à cette date, à confirmer à la commande. Recommandé : `marche-data.fr` sans accent. Sans domaine, le VPS a un nom en `vps.ovh.net` utilisable avec HTTPS. |
 | Modèle en production | **Ollama sur le PC de Fanny** (RTX 4090), relié au VPS. Aucun coût d'API. |
 | Budget | 0 € en plus de l'abonnement OVH (VPS + domaine). Aucun service payant au token. |
 | TTF Yahoo | **Retiré du site public** (`PUBLISH_TTF=false` par défaut), conservé pour l'usage local. |

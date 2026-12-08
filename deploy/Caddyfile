@@ -1,0 +1,31 @@
+# Caddy : HTTPS automatique (certificat Let's Encrypt obtenu et renouvelé seul) et
+# relais vers le site. DOMAIN vient du fichier .env (ex. marche-data.fr).
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN}, www.{$DOMAIN} {
+	# www.marche-data.fr -> marche-data.fr
+	@www host www.{$DOMAIN}
+	redir @www https://{$DOMAIN}{uri} permanent
+
+	encode zstd gzip
+
+	header {
+		# HTTPS seulement, pendant un an.
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# Tout vient du site lui-même (polices comprises). 'unsafe-inline' : la page contient
+		# son CSS et son JavaScript. Le HTML du modèle est déjà filtré côté serveur.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	# Pages de santé et de diagnostic : pas pour le public.
+	@internal path /healthz /docs /redoc /openapi.json
+	respond @internal 404
+
+	reverse_proxy web:8000
+}

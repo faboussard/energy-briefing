@@ -1,0 +1,131 @@
+# Production sur le VPS : site public en HTTPS, QuestDB privé, tâches planifiées.
+#
+#   docker compose -f docker-compose.prod.yml up -d --build      -> démarre / met à jour
+#   docker compose -f docker-compose.prod.yml run --rm jobs energy daily   -> une tâche
+#
+# Seul Caddy est exposé (ports 80 et 443). QuestDB et le site ne sont joignables que sur le
+# réseau Docker interne (plus la console QuestDB sur 127.0.0.1 du VPS, via tunnel SSH). Le modèle tourne sur le PC de Fanny, joint par WireGuard
+# (LLM_BASE_URL dans .env) : PC éteint, le site reste servi, seul l'assistant est indisponible.
+# Mode d'emploi complet : DEPLOYMENT.md.
+
+x-logging: &logging
+  # Journaux Docker au format JSON, avec rotation : 3 fichiers de 10 Mo au plus par service.
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app-env: &app-env
+  QDB_HOST: questdb
+  QDB_READONLY_USER: ${QDB_READONLY_USER:-reader}
+  QDB_READONLY_PASSWORD: ${QDB_READONLY_PASSWORD:?à définir dans .env}
+  LLM_BASE_URL: ${LLM_BASE_URL:?à définir dans .env}
+  LLM_MODEL: ${LLM_MODEL:-qwen3:8b}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_REASONING_CHAT: ${LLM_REASONING_CHAT:-none}
+  PUBLISH_TTF: "false" # TTF Yahoo non redistribuable : jamais en production
+  POWER_ZONES: ${POWER_ZONES:-FR,DE}
+  STORAGE_COUNTRIES: ${STORAGE_COUNTRIES:-FR,DE,EU}
+
+services:
+  questdb:
+    image: questdb/questdb:10.2.0
+    environment:
+      # Comptes : administrateur (écriture, tâches planifiées) et lecture seule (site).
+      QDB_PG_USER: ${QDB_ADMIN_USER:-admin}
+      QDB_PG_PASSWORD: ${QDB_ADMIN_PASSWORD:?à définir dans .env}
+      QDB_HTTP_USER: ${QDB_ADMIN_USER:-admin}
+      QDB_HTTP_PASSWORD: ${QDB_ADMIN_PASSWORD:?à définir dans .env}
+      QDB_PG_READONLY_USER_ENABLED: "true"
+      QDB_PG_READONLY_USER: ${QDB_READONLY_USER:-reader}
+      QDB_PG_READONLY_PASSWORD: ${QDB_READONLY_PASSWORD:?à définir dans .env}
+      QDB_QUERY_TIMEOUT: 30s
+      QDB_TELEMETRY_ENABLED: "false"
+    ports:
+      # Console web, sur la boucle locale du VPS seulement : invisible depuis Internet,
+      # accessible par tunnel SSH (DEPLOYMENT.md, § 10) et protégée par mot de passe.
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - questdb-data:/var/lib/questdb
+    healthcheck:
+      # Port de santé de QuestDB (9003), interne au conteneur. Avec un mot de passe HTTP,
+      # QuestDB le protège aussi (401) : on s'authentifie ($$ = variable du conteneur).
+      test: ["CMD-SHELL", "curl -fs -u \"$$QDB_HTTP_USER:$$QDB_HTTP_PASSWORD\" http://127.0.0.1:9003/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    logging: *logging
+
+  web:
+    build: .
+    image: marche-data:latest
+    command:
+      ["uv", "run", "--no-sync", "energy", "web", "--host", "0.0.0.0", "--port", "8000",
+       "--behind-proxy"]
+    environment:
+      <<: *app-env
+      # Assistant public : pas de SQL libre, limites par visiteur et par jour.
+      CHAT_ENABLED: ${CHAT_ENABLED:-true}
+      CHAT_SQL_TOOLS: "false"
+      CHAT_PER_IP_PER_HOUR: ${CHAT_PER_IP_PER_HOUR:-10}
+      CHAT_DAILY_QUOTA: ${CHAT_DAILY_QUOTA:-200}
+      CHAT_MAX_CONCURRENT: ${CHAT_MAX_CONCURRENT:-2}
+      CHAT_TIMEOUT_S: ${CHAT_TIMEOUT_S:-120}
+    depends_on:
+      questdb:
+        condition: service_healthy
+    healthcheck:
+      test:
+        ["CMD", "python", "-c",
+         "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    logging: *logging
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      DOMAIN: ${DOMAIN:?à définir dans .env}
+      ACME_EMAIL: ${ACME_EMAIL:?à définir dans .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data # certificats : à garder, sinon Let's Encrypt limite les réémissions
+      - caddy-config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+  jobs:
+    # Tâches ponctuelles lancées par la crontab du VPS (scripts/job.sh) : ingestion, point du
+    # jour, sauvegarde. Même image que le site, mais avec le compte administrateur de QuestDB.
+    profiles: [jobs]
+    image: marche-data:latest
+    environment:
+      <<: *app-env
+      QDB_ADMIN_USER: ${QDB_ADMIN_USER:-admin}
+      QDB_ADMIN_PASSWORD: ${QDB_ADMIN_PASSWORD:?à définir dans .env}
+      AGSI_API_KEY: ${AGSI_API_KEY:-}
+      ENTSOE_TOKEN: ${ENTSOE_TOKEN:-}
+      LLM_REASONING_BRIEF: ${LLM_REASONING_BRIEF:-}
+    volumes:
+      - ./backups:/app/backups
+    depends_on:
+      questdb:
+        condition: service_healthy
+    logging: *logging
+
+volumes:
+  questdb-data:
+  caddy-data:
+  caddy-config:

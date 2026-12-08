@@ -1,0 +1,271 @@
+# Mise en ligne sur un VPS OVH
+
+Ce guide met le site en ligne sur `https://marche-data.fr` : un VPS OVH sans GPU héberge le
+site, la base et les tâches planifiées ; le modèle reste sur le PC (RTX 4090), relié au VPS par
+un tunnel chiffré WireGuard. Coût : le VPS et le domaine, rien d'autre.
+
+```
+ Visiteurs ──HTTPS──> Caddy ──> site (FastAPI + assistant) ──> QuestDB      VPS OVH
+                                        │ (tunnel WireGuard, 10.8.0.0/24)
+                                        └──────────────> Ollama (qwen3:8b)  PC de Fanny
+```
+
+- Seul Caddy est exposé (ports 80 et 443). QuestDB n'est joignable que sur le réseau Docker
+  interne, avec des mots de passe propres à la production.
+- PC éteint : le site, les graphiques et le dernier point du jour restent servis ; l'assistant
+  affiche « momentanément indisponible » ; le point du jour est rédigé dès que le PC revient
+  (nouvel essai chaque heure de 8 h à 22 h).
+- Testé en local le 8/12/2026 avec `docker-compose.prod.yml` : HTTPS, en-têtes de sécurité,
+  limites du chat, modèle injoignable, ingestion et sauvegarde dans les conteneurs.
+
+## 1. Commander (chez OVH, à faire par Fanny)
+
+| Quoi | Choix conseillé | Pourquoi |
+| --- | --- | --- |
+| VPS | 2 vCores, **4 Go de RAM minimum**, 40 Go de disque ou plus, **Debian 12** | QuestDB (Java) + le site tiennent dans 4 Go ; pas besoin de GPU |
+| Domaine | `marche-data.fr` (sans accent), zone DNS chez OVH | voir le choix du nom dans `docs/PLAN.md` |
+
+Les prix changent : les vérifier sur la page de commande (ordre de grandeur dans `docs/PLAN.md`).
+Ne prendre aucune option payante (sauvegarde automatique OVH, IP supplémentaire…) : les
+sauvegardes sont faites par le projet (§ 8).
+
+Après la commande, OVH envoie l'adresse IPv4 du VPS et l'accès `debian` (ou `root`).
+
+## 2. Préparer le VPS (une fois)
+
+Depuis le PC, envoyer une clé SSH puis se connecter :
+
+```sh
+ssh-copy-id debian@IP_DU_VPS
+ssh debian@IP_DU_VPS
+```
+
+Sur le VPS :
+
+```sh
+# Utilisateur dédié au site, avec sudo
+sudo adduser deploy && sudo usermod -aG sudo deploy
+sudo mkdir -p /home/deploy/.ssh && sudo cp ~/.ssh/authorized_keys /home/deploy/.ssh/
+sudo chown -R deploy:deploy /home/deploy/.ssh
+
+# Connexion par clé uniquement (pas de mot de passe, pas de root)
+sudo sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication no/; s/^#\?PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
+sudo systemctl restart ssh
+
+# Heure de Paris : les tâches planifiées de la crontab s'y réfèrent
+sudo timedatectl set-timezone Europe/Paris
+
+# Mises à jour de sécurité automatiques
+sudo apt update && sudo apt install -y unattended-upgrades ufw git curl
+sudo dpkg-reconfigure -plow unattended-upgrades
+
+# Pare-feu : SSH, web, WireGuard
+sudo ufw allow OpenSSH
+sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo ufw allow 443/udp
+sudo ufw allow 51820/udp
+sudo ufw enable
+
+# Docker (dépôt officiel)
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker deploy
+```
+
+Se reconnecter en `deploy` (`ssh deploy@IP_DU_VPS`) avant la suite.
+
+> Docker ouvre lui-même les ports publiés, sans passer par `ufw`. Ici, seul Caddy publie des
+> ports publics (80 et 443), ce qui est voulu. QuestDB publie sa console sur `127.0.0.1`
+> seulement (§ 10), le site aucun.
+
+## 3. DNS (zone OVH du domaine)
+
+| Type | Nom | Valeur |
+| --- | --- | --- |
+| A | `marche-data.fr` (vide) | IPv4 du VPS |
+| A | `www` | IPv4 du VPS |
+
+**Ne pas créer d'enregistrement AAAA (IPv6)** pour l'instant : sans IPv6 activé dans Docker,
+les visiteurs IPv6 arriveraient tous avec la même adresse interne, et la limite de questions
+par visiteur deviendrait commune à tous. La propagation prend de quelques minutes à quelques
+heures : `dig +short marche-data.fr` doit renvoyer l'IP du VPS avant l'étape 6.
+
+## 4. Installer le code
+
+Le dépôt n'est pas encore sur GitHub. Deux possibilités :
+
+- **après accord de Fanny pour le publier** : `git clone https://github.com/faboussard/energy-briefing.git ~/marche-data`
+  (dépôt privé : ajouter une « deploy key » en lecture seule sur GitHub) ;
+- **sans GitHub**, depuis le PC :
+  `rsync -a --exclude .venv --exclude .env --exclude logs ./ deploy@IP_DU_VPS:marche-data/`
+
+Puis sur le VPS :
+
+```sh
+cd ~/marche-data
+mkdir -p logs backups
+```
+
+## 5. Secrets (`.env`)
+
+```sh
+cp .env.prod.example .env
+chmod 600 .env
+openssl rand -hex 24   # à lancer deux fois : QDB_ADMIN_PASSWORD puis QDB_READONLY_PASSWORD
+nano .env
+```
+
+À remplir : `DOMAIN`, `ACME_EMAIL` (avis de Let's Encrypt), les deux mots de passe QuestDB,
+`AGSI_API_KEY`, `NTFY_TOPIC` (§ 9). `LLM_BASE_URL` reste `http://10.8.0.2:11434/v1` (§ 7).
+Ce fichier ne quitte jamais le VPS.
+
+## 6. Premier démarrage
+
+```sh
+C="docker compose -f docker-compose.prod.yml"
+$C up -d --build questdb            # la base d'abord
+scripts/job.sh backfill             # tout l'historique depuis 2015 (environ 5 min)
+scripts/job.sh ingest --days 10     # actualités et stockages récents
+$C up -d                            # site + Caddy (le certificat HTTPS arrive en 1 min)
+$C ps                               # questdb et web : « healthy »
+curl -I https://marche-data.fr      # 200, avec strict-transport-security
+```
+
+Pour reprendre les points du jour déjà rédigés sur le PC : voir § 8, restauration.
+
+## 7. Relier le modèle : WireGuard entre le PC et le VPS
+
+Le PC ouvre la connexion vers le VPS : aucun port à ouvrir sur la box. Ollama n'écoute que sur
+l'adresse du tunnel, invisible depuis Internet et depuis le réseau local.
+WireGuard demande les droits administrateur (`sudo`) sur les deux machines.
+
+**Sur les deux machines** : `sudo apt install -y wireguard`, puis générer une paire de clés :
+
+```sh
+wg genkey | tee private.key | wg pubkey > public.key
+```
+
+**VPS** : `/etc/wireguard/wg0.conf`
+
+```ini
+[Interface]
+Address = 10.8.0.1/24
+ListenPort = 51820
+PrivateKey = <clé privée du VPS>
+
+[Peer]
+# PC de Fanny
+PublicKey = <clé publique du PC>
+AllowedIPs = 10.8.0.2/32
+```
+
+**PC** : `/etc/wireguard/wg0.conf`
+
+```ini
+[Interface]
+Address = 10.8.0.2/24
+PrivateKey = <clé privée du PC>
+
+[Peer]
+# VPS
+PublicKey = <clé publique du VPS>
+Endpoint = marche-data.fr:51820
+AllowedIPs = 10.8.0.1/32
+# Garde le tunnel ouvert à travers la box
+PersistentKeepalive = 25
+```
+
+Sur les deux machines : `sudo systemctl enable --now wg-quick@wg0`, puis vérifier avec
+`ping 10.8.0.1` depuis le PC et `sudo wg` (ligne « latest handshake »).
+
+Supprimer ensuite les fichiers `private.key` : la clé est dans la configuration.
+
+**Ollama sur le PC**, à l'écoute du tunnel seulement. Service utilisateur
+`~/.config/systemd/user/ollama.service` :
+
+```ini
+[Unit]
+Description=Ollama (modèle du site, via WireGuard)
+
+[Service]
+Environment=OLLAMA_HOST=10.8.0.2:11434
+# Attendre que le tunnel ait son adresse, sinon Ollama ne peut pas s'y attacher
+ExecStartPre=/bin/sh -c 'until ip -4 addr show wg0 | grep -q 10.8.0.2; do sleep 2; done'
+ExecStart=%h/.local/ollama/bin/ollama serve
+Restart=always
+
+[Install]
+WantedBy=default.target
+```
+
+```sh
+systemctl --user daemon-reload && systemctl --user enable --now ollama
+sudo loginctl enable-linger $USER   # démarre au boot, sans session ouverte
+```
+
+En local, le `.env` du PC passe alors à `LLM_BASE_URL=http://10.8.0.2:11434/v1`.
+Test depuis le VPS : `curl http://10.8.0.2:11434/api/tags` liste `qwen3:8b`.
+
+> Sans droits `sudo` sur le PC : remplacer WireGuard par un tunnel SSH inverse (`ssh -R`),
+> lancé par l'utilisateur. À mettre en place sur demande.
+
+## 8. Sauvegardes et restauration
+
+Les prix et les stockages se rechargent depuis les sources (`backfill`, 5 min) : seules les
+données impossibles à recharger sont sauvegardées, chaque nuit à 3 h (14 jours gardés), dans
+`~/marche-data/backups/AAAA-MM-JJ/` : points du jour, actualités, journal des ingestions.
+Quelques Mo, 0 €.
+
+**Copie hors du VPS** (indispensable : un VPS perdu emporte ses sauvegardes). Depuis le PC,
+crontab de Fanny :
+
+```
+30 9 * * *  rsync -a deploy@marche-data.fr:marche-data/backups/ ~/marche-data-backups/
+```
+
+**Restauration** sur un VPS neuf : étapes 2 à 6, puis :
+
+```sh
+rsync -a ~/marche-data-backups/ deploy@IP_DU_VPS:marche-data/backups/   # depuis le PC
+scripts/job.sh restore backups/AAAA-MM-JJ                                # sur le VPS
+```
+
+Procédure testée automatiquement (`tests/test_public.py`, base vidée puis restaurée) et
+sauvegarde vérifiée dans le conteneur de production.
+
+## 9. Tâches planifiées et alertes
+
+```sh
+crontab -e     # coller le contenu de scripts/crontab.prod.example
+```
+
+| Heure | Tâche |
+| --- | --- |
+| 7 h | données de la veille + point du jour |
+| 8 h 15 à 22 h 15 | point du jour s'il manque (PC éteint à 7 h) |
+| 13 h 30 | prix day-ahead du lendemain |
+| 3 h | sauvegarde, puis contrôle du disque |
+
+**Alertes** : installer l'application gratuite **ntfy** sur le téléphone et s'abonner au sujet
+`NTFY_TOPIC` du `.env` (nom long et aléatoire : `openssl rand -hex 12`). Une notification
+arrive si l'ingestion ou le point du jour de 7 h échoue, ou si le disque dépasse 80 %.
+
+## 10. Exploitation courante
+
+| Besoin | Commande (dans `~/marche-data`) |
+| --- | --- |
+| État des services | `docker compose -f docker-compose.prod.yml ps` |
+| Journaux du site | `docker compose -f docker-compose.prod.yml logs -f web` |
+| Journaux des tâches | `tail -f logs/daily.log` |
+| Mise à jour du code | `git pull` (ou `rsync` § 4), puis `docker compose -f docker-compose.prod.yml up -d --build` |
+| Couper l'assistant | `CHAT_ENABLED=false` dans `.env`, puis `up -d` |
+| Console QuestDB | depuis le PC : `ssh -L 9001:127.0.0.1:9000 deploy@marche-data.fr`, puis http://127.0.0.1:9001 (identifiant `admin`, mot de passe `QDB_ADMIN_PASSWORD`) |
+
+Les journaux Docker sont au format JSON avec rotation (3 × 10 Mo par service).
+
+## Ce que voit le public
+
+- Assistant : 10 questions par heure et par visiteur, une à la fois, 200 par jour pour tout le
+  site, 2 en parallèle, 120 s maximum par question. Pas de SQL libre : seulement les outils
+  métier (`CHAT_SQL_TOOLS=false`). Réglages dans `.env`.
+- Pas de prix du gaz Yahoo (`PUBLISH_TTF` forcé à `false`).
+- Polices servies par le site : aucune requête vers Google (RGPD).
+- `/healthz`, `/docs`, `/openapi.json` : 404 depuis Internet (Caddy), disponibles en interne.

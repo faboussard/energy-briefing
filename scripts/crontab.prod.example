@@ -1,0 +1,17 @@
+# Crontab du VPS (utilisateur deploy) : crontab -e, puis coller ces lignes.
+# Le VPS est à l'heure de Paris (timedatectl set-timezone Europe/Paris, voir DEPLOYMENT.md).
+REPO=/home/deploy/marche-data
+
+# 7 h : données de la veille + point du jour. Alerte si une étape échoue.
+0 7 * * *       $REPO/scripts/job.sh daily >> $REPO/logs/daily.log 2>&1
+
+# 8 h à 22 h : si le PC dormait à 7 h, le point du jour est rédigé dès qu'il revient.
+# --quiet : pas d'alerte à chaque heure, celle de 7 h suffit.
+15 8-22 * * *   $REPO/scripts/job.sh --quiet brief --if-missing >> $REPO/logs/daily.log 2>&1
+
+# 13 h 30 : prix day-ahead de demain, publiés vers 13 h.
+30 13 * * *     $REPO/scripts/job.sh ingest --days 2 >> $REPO/logs/ingest.log 2>&1
+
+# 3 h : sauvegarde des points du jour, actualités et journal (14 jours gardés), puis disque.
+0 3 * * *       $REPO/scripts/job.sh backup --dir backups >> $REPO/logs/backup.log 2>&1
+5 3 * * *       $REPO/scripts/job.sh disk >> $REPO/logs/backup.log 2>&1

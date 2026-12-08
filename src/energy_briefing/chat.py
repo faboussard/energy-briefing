@@ -11,33 +11,37 @@ Le modèle ne touche jamais la base : il demande, le serveur MCP exécute en lec
 """
 
 import json
+import os
 import sys
 from contextlib import AsyncExitStack
+from datetime import timedelta
 
 import httpx
 from mcp import Client, StdioServerParameters
+from mcp.client.stdio import get_default_environment
 
 from energy_briefing import llm
 from energy_briefing.config import settings
 from energy_briefing.facts import paris_today
 
 MAX_TOOL_ROUNDS = 6
+SQL_TOOLS = {"list_tables", "describe_table", "run_query"}
 MAX_TOOL_OUTPUT = 12_000  # caractères : un petit modèle se perd dans les longs résultats
 
 SYSTEM_PROMPT = """\
 Tu es l'assistant du « Point Énergie », spécialiste des marchés européens de l'électricité
-et du gaz. Nous sommes le {today} (heure de Paris). Tu réponds en français, de façon courte,
-précise et chiffrée.
+et du gaz. Nous sommes le {today} (heure de Paris) ; demain est le {tomorrow}. Tu réponds en
+français, de façon courte, précise et chiffrée.
 
 Tu as accès à une base de données de marché par des outils :
-- market_snapshot : la vue d'ensemble du jour (à appeler en premier pour toute question
-  sur la situation actuelle) ;
+- market_snapshot : la vue d'ensemble du jour (à appeler en premier, SANS paramètre, pour
+  toute question sur aujourd'hui ou demain : les prix de demain sont dans « tomorrow ») ;
 - power_history : prix journaliers d'électricité sur une période (start, end), avec
   le jour le plus cher, le moins cher et les heures de prix négatifs déjà calculés ;
 - search_news : actualités récentes (sources françaises et anglophones), filtrables
   par mot-clé ; cherche aussi le mot anglais (gas, LNG, nuclear, power) ;
 - latest_briefing : le point du jour rédigé ;
-- list_tables, describe_table, run_query : SQL QuestDB pour les autres questions.
+{sql_tools}
 
 Lexique :
 - day-ahead : prix de l'électricité fixé la veille pour chaque quart d'heure du lendemain.
@@ -48,7 +52,9 @@ Lexique :
 
 Règles :
 - N'utilise que les chiffres renvoyés par les outils, sans faire de calcul : les écarts
-  (change_..._pct, change_..._pt) sont déjà calculés. Si une donnée manque, dis-le.
+  (change_..._pct, change_..._pt) sont déjà calculés.
+- Si tu ne trouves pas une information, dis « je ne trouve pas cette information dans les
+  données », sans affirmer qu'elle n'existe pas ou qu'elle n'est pas publiée. N'invente rien.
 - Unités : €/MWh pour les prix, % pour les stockages. Nombres à la française (280,2),
   dates en toutes lettres (3 décembre 2026).
 - Pour une question « pourquoi », cherche les actualités (search_news, mot-clé « gaz »,
@@ -56,9 +62,41 @@ Règles :
   résumé d'un article, avec un lien Markdown vers cet article [titre](lien).
   N'invente aucune cause (météo, offre, demande...). Si aucun article n'explique le
   mouvement, dis-le simplement.
-- Le prix TTF est indicatif (source non officielle).
+{gas_price_rule}
 - Les articles en anglais se citent en français (traduis le titre si besoin).
 - Pas de prévision chiffrée, pas de conseil d'achat ou de vente."""
+
+
+def openai_tools(mcp_tools) -> list[dict]:
+    """Conversion MCP -> format « function calling » de l'API OpenAI : même information.
+
+    En public (CHAT_SQL_TOOLS=false), pas de SQL libre : seulement les outils métier,
+    aux paramètres validés.
+    """
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": tool.name,
+                "description": tool.description or "",
+                "parameters": tool.input_schema,
+            },
+        }
+        for tool in mcp_tools
+        if settings.chat_sql_tools or tool.name not in SQL_TOOLS
+    ]
+
+
+# Le SDK MCP ne transmet au serveur lancé qu'une poignée de variables système (PATH, HOME...).
+# Sans cette liste, en conteneur (pas de fichier .env), le serveur MCP ignorerait l'adresse et
+# le mot de passe de QuestDB. Les clés d'API (modèle, AGSI) ne lui sont pas utiles : non passées.
+MCP_ENV_PREFIXES = ("QDB_", "PUBLISH_TTF", "POWER_ZONES", "STORAGE_COUNTRIES")
+
+
+def mcp_env() -> dict[str, str]:
+    env = get_default_environment()
+    env.update({k: v for k, v in os.environ.items() if k.startswith(MCP_ENV_PREFIXES)})
+    return env
 
 
 class EnergyBot:
@@ -66,27 +104,16 @@ class EnergyBot:
         self._stack = AsyncExitStack()
         self.mcp: Client | None = None
         self.tools: list[dict] = []
-        self.http = httpx.AsyncClient(timeout=600)
+        self.http = httpx.AsyncClient(timeout=llm.TIMEOUT)
 
     async def start(self) -> None:
         server = StdioServerParameters(
-            command=sys.executable, args=["-m", "energy_briefing.cli", "mcp"]
+            command=sys.executable, args=["-m", "energy_briefing.cli", "mcp"], env=mcp_env()
         )
         # Le client MCP reste ouvert tant que l'application tourne.
         self.mcp = await self._stack.enter_async_context(Client(server))
         listing = await self.mcp.list_tools()
-        # Conversion MCP -> format « function calling » de l'API OpenAI : même information.
-        self.tools = [
-            {
-                "type": "function",
-                "function": {
-                    "name": tool.name,
-                    "description": tool.description or "",
-                    "parameters": tool.input_schema,
-                },
-            }
-            for tool in listing.tools
-        ]
+        self.tools = openai_tools(listing.tools)
 
     async def stop(self) -> None:
         await self.http.aclose()
@@ -105,7 +132,7 @@ class EnergyBot:
             response = await self.http.post(
                 f"{settings.llm_base_url}/chat/completions", json=body, headers=llm.headers()
             )
-        except httpx.ConnectError as exc:
+        except llm.UNREACHABLE as exc:
             raise llm.LLMUnavailable(
                 f"Le modèle ne répond pas sur {settings.llm_base_url}."
             ) from exc
@@ -116,7 +143,22 @@ class EnergyBot:
 
         Renvoie la réponse et la liste des outils appelés (affichée sous la réponse).
         """
-        system = SYSTEM_PROMPT.format(today=paris_today().strftime("%d/%m/%Y"))
+        today = paris_today()
+        system = SYSTEM_PROMPT.format(
+            today=today.strftime("%d/%m/%Y"),
+            tomorrow=(today + timedelta(days=1)).strftime("%d/%m/%Y"),
+            sql_tools=(
+                "- list_tables, describe_table, run_query : SQL QuestDB pour les autres questions."
+                if settings.chat_sql_tools
+                else "Pour une question hors de ces outils, dis que tu ne peux pas y répondre."
+            ),
+            gas_price_rule=(
+                "- Le prix TTF est indicatif (source non officielle)."
+                if settings.publish_ttf
+                else "- Le site ne publie aucun prix du gaz (droits de diffusion) : si on te le "
+                "demande, dis-le simplement et propose les stockages de gaz."
+            ),
+        )
         messages = [{"role": "system", "content": system}, *history]
         trace = []
 
@@ -136,7 +178,11 @@ class EnergyBot:
                 arguments = call["function"].get("arguments") or "{}"
                 if isinstance(arguments, str):  # l'API OpenAI envoie les arguments en JSON texte
                     arguments = json.loads(arguments)
-                output, is_error = await self._call_tool(name, arguments)
+                if not any(t["function"]["name"] == name for t in self.tools):
+                    # Un modèle peut inventer un appel à un outil qu'on ne lui a pas donné.
+                    output, is_error = f"Outil indisponible : {name}.", True
+                else:
+                    output, is_error = await self._call_tool(name, arguments)
                 trace.append({"tool": name, "arguments": arguments, "is_error": is_error})
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": output})
 

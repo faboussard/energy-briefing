@@ -5,10 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Point Énergie</title>
 <meta name="description" content="Point quotidien des marchés européens de l'électricité et du gaz, avec un assistant qui interroge les données.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
+  /* Polices servies par le site (licence OFL, voir /fonts) : aucune requête vers Google,
+     donc pas d'adresse IP des visiteurs transmise à un tiers (RGPD). */
+  @font-face { font-family: "Geist"; font-weight: 100 900; font-display: swap;
+    src: url("/fonts/geist.woff2") format("woff2"); }
+  @font-face { font-family: "Geist Mono"; font-weight: 100 900; font-display: swap;
+    src: url("/fonts/geist-mono.woff2") format("woff2"); }
   :root {
     color-scheme: light;
     --bg: #f6f6f4;
@@ -308,6 +311,15 @@
     <figure class="chart card" id="chart-storage"></figure>
   </div>
 
+  <div class="section-head">
+    <h2>Depuis 2015</h2>
+    <p>Tout l'historique en base : la crise de 2022, le retour à la normale, l'hiver en cours.</p>
+  </div>
+  <div class="charts">
+    <figure class="chart card" id="chart-history-power"></figure>
+    <figure class="chart card" id="chart-history-storage"></figure>
+  </div>
+
   <footer>
     <p><strong>Sources.</strong> Prix day-ahead de l'électricité : Bundesnetzagentur | SMARD.de via Energy-Charts (CC BY 4.0) ou ENTSO-E Transparency Platform.
       Stockages de gaz : GIE AGSI+. Actualités : flux RSS gratuits (Connaissance des Énergies, Révolution Énergétique, L'EnerGeek, Clean Energy Wire, Energy Monitor, LNG Prime, OilPrice.com, World Nuclear News, The Guardian), avec liens vers les articles d'origine.</p>
@@ -401,11 +413,12 @@ function tile(label, when, color, value, unit, delta) {
 function renderTiles(s) {
   const box = document.getElementById("tiles");
   box.replaceChildren();
-  for (const p of s.power) {
+  // En tête de page : la France seulement (l'Allemagne reste dans les graphiques).
+  for (const p of s.power.filter((x) => x.zone === "FR")) {
     const name = ZONE_NAMES[p.zone] || p.zone;
     if (p.today) box.append(tile(name, "aujourd'hui", COLORS[p.zone], nf1.format(p.today.avg), "€/MWh",
                                  { value: p.change_vs_yesterday_pct, unit: " %", label: "vs hier" }));
-    if (p.tomorrow && p.zone === "FR") box.append(tile(name, "demain", COLORS[p.zone], nf1.format(p.tomorrow.avg), "€/MWh",
+    if (p.tomorrow) box.append(tile(name, "demain", COLORS[p.zone], nf1.format(p.tomorrow.avg), "€/MWh",
                                  { value: p.tomorrow_vs_today_pct, unit: " %", label: "vs auj." }));
   }
   if (s.gas && s.gas.last_close != null) {
@@ -429,9 +442,7 @@ function renderBriefing(b) {
   const box = document.getElementById("briefing");
   box.replaceChildren(el("span", { class: "label" }, "Le point du jour"));
   if (!b) {
-    const p = el("p", { class: "empty" }, "Le point du jour n'a pas encore été rédigé. Lancez ");
-    p.append(el("code", {}, "uv run energy brief"), document.createTextNode("."));
-    box.append(p);
+    box.append(el("p", { class: "empty" }, "Le point du jour n'est pas encore disponible."));
     return;
   }
   // HTML produit côté serveur par markdown-it, HTML brut désactivé : pas d'injection possible.
@@ -478,7 +489,7 @@ function niceTicks(min, max, count = 5) {
  * figure : élément <figure> ; series : [{ name, color, points: [[x, y], ...] }]
  * xFormat : texte court d'une abscisse ; xLong : texte de l'infobulle ; unit : unité des valeurs.
  */
-function lineChart(figure, { title, subtitle, series, titleless = false, xFormat, xLong = xFormat, unit, yFormat = nf0.format, valueFormat = nf1.format }) {
+function lineChart(figure, { title, subtitle, series, titleless = false, xFormat, xLong = xFormat, unit, yFormat = nf0.format, valueFormat = nf1.format, gapDays = 7, yearTicks = false }) {
   figure.replaceChildren();
   if (!titleless) figure.append(el("h3", {}, title), el("p", { class: "sub" }, subtitle));
   series = series.filter((s) => s.points.length);
@@ -521,7 +532,17 @@ function lineChart(figure, { title, subtitle, series, titleless = false, xFormat
     label.textContent = yFormat(t); axis.append(label);
   }
   if (ticks[0] < 0 && ticks.at(-1) > 0) grid.append(svgEl("line", { class: "baseline", x1: m.left, x2: W - m.right, y1: y(0), y2: y(0) }));
-  const nLabels = Math.min(5, xs.length);
+  if (yearTicks) {
+    // Historique long : une étiquette au premier point de chaque année (au plus 7), pour que
+    // « 2022 » soit bien placé au début de 2022.
+    const firsts = xs.map((v, i) => [v, i]).filter(([v], i) => !i || v.slice(0, 4) !== xs[i - 1].slice(0, 4));
+    const step = Math.ceil(firsts.length / 7);
+    for (const [v, i] of firsts.filter((_, k) => k % step === 0)) {
+      const label = svgEl("text", { x: x(i), y: H - 6, "text-anchor": i ? "middle" : "start" });
+      label.textContent = v.slice(0, 4); axis.append(label);
+    }
+  }
+  const nLabels = yearTicks ? 0 : Math.min(5, xs.length);
   let lastX = -Infinity;
   for (let k = 0; k < nLabels; k++) {
     const target = k / Math.max(1, nLabels - 1);
@@ -538,9 +559,10 @@ function lineChart(figure, { title, subtitle, series, titleless = false, xFormat
   // Courbes : trait de 2 px ; étiquette directe en bout de ligne (texte en encre, pas en couleur).
   const ends = [];
   for (const s of series) {
-    // Nouveau segment (M) après un trou de plus de 7 jours : on ne relie pas l'absence de données.
+    // Nouveau segment (M) après un trou de plus de gapDays jours : on ne relie pas l'absence
+    // de données (7 jours pour une série quotidienne, davantage pour une série mensuelle).
     const d = s.points.map((p, k) => {
-      const gap = k && isDate && Date.parse(p[0]) - Date.parse(s.points[k - 1][0]) > 7 * DAY;
+      const gap = k && isDate && Date.parse(p[0]) - Date.parse(s.points[k - 1][0]) > gapDays * DAY;
       return `${!k || gap ? "M" : "L"}${x(index.get(p[0])).toFixed(1)},${y(p[1]).toFixed(1)}`;
     }).join("");
     const path = svgEl("path", { d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
@@ -690,7 +712,9 @@ async function ask(question) {
       body: JSON.stringify({ messages: chatHistory.slice(-12) }),
     });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.detail || `Erreur ${r.status}`);
+    // Les refus prévus (limite atteinte, modèle éteint) ont un message en français ; le reste
+    // (erreur de validation, panne) reste dans la console.
+    if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : CHAT_UNAVAILABLE);
     // HTML produit côté serveur par markdown-it, HTML brut désactivé.
     const body = el("div");
     body.innerHTML = data.html;
@@ -703,8 +727,10 @@ async function ask(question) {
     pending.replaceChildren(body);
     chatHistory.push({ role: "assistant", content: data.answer });
   } catch (err) {
+    console.error("assistant", err);
     pending.className = "msg error";
-    pending.textContent = "⚠ " + err.message;
+    // Erreur réseau du navigateur (« Failed to fetch »...) : message générique.
+    pending.textContent = err instanceof TypeError ? CHAT_UNAVAILABLE : err.message;
     chatHistory.pop();
   } finally {
     busy = false; sendBtn.disabled = !input.value.trim();
@@ -720,7 +746,14 @@ let COMPARE = [
 async function showCompare(metric) {
   const [, , color] = COMPARE.find(([m]) => m === metric);
   document.querySelectorAll("#compare-switch button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.metric === metric)));
-  const data = await getJSON(`/api/compare?metric=${metric}`);
+  let data;
+  try {
+    data = await getJSON(`/api/compare?metric=${metric}`);
+  } catch (err) {
+    console.error("comparaison", err);
+    unavailable("chart-compare");
+    return;
+  }
   document.getElementById("compare-sub").textContent =
     `${data.label}, en ${data.unit}` + (data.smoothed ? " · moyenne mobile 7 jours, comparée au même jour de la semaine 52 semaines plus tôt" : " · comparée à la même date un an plus tôt");
   draw("chart-compare", {
@@ -752,55 +785,102 @@ window.addEventListener("resize", () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => charts.forEach((opts, f) => lineChart(f, opts)), 200);
 });
+const UNAVAILABLE = "Données non disponibles pour le moment.";
+const CHAT_UNAVAILABLE = "L'assistant est momentanément indisponible. Réessayez plus tard.";
+
+/** Remplace un bloc par le message d'indisponibilité (jamais d'erreur technique à l'écran). */
+function unavailable(id) {
+  const box = document.getElementById(id);
+  if (!box) return;
+  const keepLabel = box.querySelector(":scope > .label");
+  box.replaceChildren(...(keepLabel ? [keepLabel] : []), el("p", { class: "empty" }, UNAVAILABLE));
+}
+/** Charge un bloc ; s'il échoue, lui seul affiche « non disponible », les autres continuent. */
+async function section(id, task) {
+  try {
+    await task();
+  } catch (err) {
+    console.error(id, err); // le détail reste dans la console du navigateur
+    unavailable(id);
+  }
+}
+
 async function main() {
   document.getElementById("today").textContent =
     new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
-  const [config, snapshot, brief, news, intraday, daily, gas, storage] = await Promise.all([
-    getJSON("/api/config"), getJSON("/api/snapshot"), getJSON("/api/briefing"), getJSON("/api/news"),
-    getJSON("/api/power/intraday"), getJSON("/api/power/daily?days=90"), getJSON("/api/gas?days=90"),
-    getJSON("/api/storage?days=90"),
-  ]);
-  document.getElementById("model-badge").textContent = `${config.model} · local · MCP`;
-  renderTiles(snapshot);
-  renderBriefing(brief);
-  renderNews(news);
-  initCompare(config.compare_metrics);
+  const config = await getJSON("/api/config").catch((err) => {
+    console.error("config", err);
+    return { model: "", publish_ttf: false, chat_enabled: true, compare_metrics: ["power_FR", "storage_FR", "storage_EU"] };
+  });
+  if (config.model) document.getElementById("model-badge").textContent = `${config.model} · local · MCP`;
+  if (!config.publish_ttf) document.getElementById("chart-gas").remove();
+  if (!config.chat_enabled) {
+    // Assistant désactivé sur ce site : on retire ses boutons plutôt que d'afficher une erreur.
+    document.querySelectorAll("[data-open-chat]").forEach((b) => b.remove());
+    document.querySelector("section.ask")?.remove();
+  }
 
   const zoneSeries = (data, map) => Object.entries(data).map(([zone, pts]) => ({
     name: ZONE_NAMES[zone] || zone, short: zone, color: COLORS[zone] || "var(--ink-2)", points: pts.map(map),
   }));
   const longDay = (d) => frDate(d, { weekday: "short", day: "numeric", month: "long" });
+  const monthYear = (d) => frDate(d, { month: "long", year: "numeric" });
+  const year = (d) => d.slice(0, 4);
+  // L'historique sert deux graphiques : une seule requête.
+  const history = getJSON("/api/history");
 
-  draw("chart-intraday", {
-    title: "Prix day-ahead au quart d'heure",
-    subtitle: intraday.day ? `Livraison du ${frDate(intraday.day, { weekday: "long", day: "numeric", month: "long" })}` : "",
-    series: zoneSeries(intraday.series, (p) => p),
-    xFormat: (t) => t.endsWith(":00") ? t.slice(0, 2) + "h" : t, xLong: (t) => t.replace(":", "h"), unit: "€/MWh",
-  });
-  draw("chart-daily", {
-    title: "Prix day-ahead moyen par jour",
-    subtitle: "90 derniers jours, journées de Paris",
-    series: zoneSeries(daily, (d) => [d.day, d.avg]),
-    xFormat: (d) => frDate(d), xLong: longDay, unit: "€/MWh",
-  });
-  if (!config.publish_ttf) document.getElementById("chart-gas").remove();
-  else draw("chart-gas", {
-    title: "Gaz TTF, prix de clôture",
-    subtitle: "Contrat du mois suivant, €/MWh · donnée indicative",
-    series: [{ name: "TTF", color: COLORS.GAS, points: gas.map((d) => [d.day, d.close]) }],
-    xFormat: (d) => frDate(d), xLong: longDay, unit: "€/MWh",
-  });
-  draw("chart-storage", {
-    title: "Remplissage des stockages de gaz",
-    subtitle: "Part de la capacité utile remplie, en %",
-    series: zoneSeries(Object.fromEntries(Object.entries(storage).filter(([c]) => c === "FR" || c === "EU")), (d) => [d.day, d.full_pct]),
-    xFormat: (d) => frDate(d), xLong: longDay, unit: "%",
-  });
+  await Promise.all([
+    section("tiles", async () => renderTiles(await getJSON("/api/snapshot"))),
+    section("briefing", async () => renderBriefing(await getJSON("/api/briefing"))),
+    section("news", async () => renderNews(await getJSON("/api/news"))),
+    section("chart-compare", () => initCompare(config.compare_metrics)),
+    section("chart-intraday", async () => {
+      const intraday = await getJSON("/api/power/intraday");
+      draw("chart-intraday", {
+        title: "Prix day-ahead au quart d'heure",
+        subtitle: intraday.day ? `Livraison du ${frDate(intraday.day, { weekday: "long", day: "numeric", month: "long" })}` : "",
+        series: zoneSeries(intraday.series, (p) => p),
+        xFormat: (t) => t.endsWith(":00") ? t.slice(0, 2) + "h" : t, xLong: (t) => t.replace(":", "h"), unit: "€/MWh",
+      });
+    }),
+    section("chart-daily", async () => draw("chart-daily", {
+      title: "Prix day-ahead moyen par jour",
+      subtitle: "90 derniers jours, journées de Paris",
+      series: zoneSeries(await getJSON("/api/power/daily?days=90"), (d) => [d.day, d.avg]),
+      xFormat: (d) => frDate(d), xLong: longDay, unit: "€/MWh",
+    })),
+    config.publish_ttf && section("chart-gas", async () => draw("chart-gas", {
+      title: "Gaz TTF, prix de clôture",
+      subtitle: "Contrat du mois suivant, €/MWh · donnée indicative",
+      series: [{ name: "TTF", color: COLORS.GAS, points: (await getJSON("/api/gas?days=90")).map((d) => [d.day, d.close]) }],
+      xFormat: (d) => frDate(d), xLong: longDay, unit: "€/MWh",
+    })),
+    section("chart-storage", async () => {
+      const storage = await getJSON("/api/storage?days=90");
+      draw("chart-storage", {
+        title: "Remplissage des stockages de gaz",
+        subtitle: "Part de la capacité utile remplie, en %",
+        series: zoneSeries(Object.fromEntries(Object.entries(storage).filter(([c]) => c === "FR" || c === "EU")), (d) => [d.day, d.full_pct]),
+        xFormat: (d) => frDate(d), xLong: longDay, unit: "%",
+      });
+    }),
+    section("chart-history-power", async () => draw("chart-history-power", {
+      title: "Prix moyen mensuel de l'électricité en France",
+      subtitle: "Day-ahead, €/MWh, depuis janvier 2015 · mois en cours partiel",
+      series: zoneSeries((await history).power, (p) => p),
+      xFormat: year, xLong: monthYear, unit: "€/MWh", gapDays: 40, yearTicks: true,
+    })),
+    section("chart-history-storage", async () => draw("chart-history-storage", {
+      title: "Remplissage des stockages de gaz",
+      subtitle: "Moyenne hebdomadaire, en % de la capacité, depuis 2015",
+      series: zoneSeries((await history).storage, (p) => p),
+      xFormat: year, xLong: (d) => `semaine du ${frDate(d, { day: "numeric", month: "long", year: "numeric" })}`,
+      unit: "%", gapDays: 14, yearTicks: true,
+    })),
+  ]);
 }
-main().catch((err) => {
-  document.getElementById("briefing").replaceChildren(el("p", { class: "empty" }, "Impossible de charger les données : " + err.message));
-});
+main();
 </script>
 </body>
 </html>

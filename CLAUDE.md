@@ -13,8 +13,8 @@ Destiné à être montré sur LinkedIn puis mis en ligne sur un VPS OVH.
 - `docs/PLAN.md` : audit et plan d'implémentation vers la plateforme publique (cahier des
   charges de Fanny en 7 phases). À suivre phase par phase, en validant avec elle.
 
-Dépôt GitHub prévu : `faboussard/energy-briefing` (compte de Fanny), branche `main`.
-Pas encore poussé.
+Dépôt GitHub : `faboussard/energy-briefing` (compte de Fanny, **privé**), branche `main`,
+remote `origin` = `git@fanny:faboussard/energy-briefing.git`.
 
 ## Comment travailler avec l'utilisatrice / l'utilisateur
 
@@ -37,6 +37,7 @@ Pas encore poussé.
 | Serveur MCP seul | `uv run energy mcp` (stdio) / `--http` (port 8001) |
 | Tests / lint | `uv run pytest` / `uv run ruff check .` |
 | Tests rapides (sans Docker) | `uv run pytest -m "not integration"` |
+| Production (VPS) | voir `DEPLOYMENT.md` ; tâches : `scripts/job.sh daily` |
 
 Requêtes manuelles : console QuestDB sur http://127.0.0.1:9000, ou en Python :
 
@@ -87,6 +88,14 @@ db.query("SELECT * FROM power_prices LATEST ON ts PARTITION BY zone")
   `conftest.write` / `wait_applied()` avant de relire.
 - Tests d'intégration : conteneur `questdb/questdb:10.2.0` jetable, ports aléatoires (ne touche
   pas la base de dev). L'image doit être présente : les tests ne la téléchargent pas.
+- QuestDB renvoie **zéro ligne** pour `SELECT max(ts)` sur une table vide (PostgreSQL : une
+  ligne NULL) : toujours tester `if rows`.
+- Le SDK MCP ne transmet au serveur lancé que PATH, HOME… : les variables utiles passent par
+  `chat.mcp_env()` (sinon, en conteneur, le serveur MCP ignore QDB_HOST et le mot de passe).
+- Avec `QDB_HTTP_PASSWORD`, QuestDB protège aussi son port de santé 9003 (401) : le
+  healthcheck s'authentifie.
+- Le modèle lit mal `null` et les libellés relatifs (« today », « tomorrow ») : écrire
+  l'absence en toutes lettres dans les outils MCP, dates explicites dans les prompts.
 - Toute nouvelle source passe par `sources/http.get` (retry) et s'enregistre dans le journal
   via `ingest.Journal.step`.
 - Le TTF (Yahoo) est non officiel et non redistribuable : `PUBLISH_TTF=false` par défaut le retire du site, du point du jour et du SQL de l'assistant. Ne pas le réactiver en production.
@@ -102,4 +111,9 @@ git config --local user.email "124007165+faboussard@users.noreply.github.com"
 git config --local commit.gpgsign false
 ```
 
-Remote via l'alias SSH `fanny` : `git@fanny:faboussard/energy-briefing.git`.
+Remote via l'alias SSH `fanny` (clé `~/.ssh/github_fanny`) : `git@fanny:faboussard/energy-briefing.git`.
+Garde-fou local `.git/hooks/pre-push` (non versionné, à recopier après un clone) : refuse tout
+push vers une autre adresse et tout commit à l'identité d'emip. Ne jamais pousser en HTTPS
+(les identifiants `gh` pourraient être ceux d'un autre compte).
+- Page web : aucune erreur technique à l'écran. Chaque bloc passe par `section(id, ...)` dans
+  `index.html` et affiche « Données non disponibles pour le moment. » en cas d'échec.

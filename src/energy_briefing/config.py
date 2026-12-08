@@ -73,6 +73,20 @@ class Settings:
     # « réfléchissent » (Qwen3...) répondent bien plus vite avec "none" : utile pour le chat.
     llm_reasoning_chat: str = field(default_factory=lambda: _env("LLM_REASONING_CHAT", "none"))
     llm_reasoning_brief: str = field(default_factory=lambda: _env("LLM_REASONING_BRIEF"))
+    # Second appel au modèle pour corriger le français du point du jour (chiffres protégés).
+    brief_proofread: bool = field(default_factory=lambda: _env("BRIEF_PROOFREAD", "true") == "true")
+
+    # Assistant public (phase 6). Limites par adresse IP et pour tout le site, en mémoire :
+    # elles repartent de zéro au redémarrage du site, ce qui suffit pour un seul serveur.
+    chat_enabled: bool = field(default_factory=lambda: _env("CHAT_ENABLED", "true") == "true")
+    # Outils SQL libres (list_tables, describe_table, run_query) : en local seulement.
+    chat_sql_tools: bool = field(default_factory=lambda: _env("CHAT_SQL_TOOLS", "true") == "true")
+    chat_per_ip_per_hour: int = field(
+        default_factory=lambda: int(_env("CHAT_PER_IP_PER_HOUR", "10"))
+    )
+    chat_daily_quota: int = field(default_factory=lambda: int(_env("CHAT_DAILY_QUOTA", "200")))
+    chat_max_concurrent: int = field(default_factory=lambda: int(_env("CHAT_MAX_CONCURRENT", "2")))
+    chat_timeout_s: int = field(default_factory=lambda: int(_env("CHAT_TIMEOUT_S", "120")))
 
 
 settings = Settings()

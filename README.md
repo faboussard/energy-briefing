@@ -62,7 +62,8 @@ AI Endpoints, Mistral…) avec sa clé `LLM_API_KEY`. Le code ne change pas.
 | --- | --- |
 | `uv run energy ingest --days N` | charge les N derniers jours (idempotent) ; code de sortie 1 si une étape échoue |
 | `uv run energy backfill [--since AAAA-MM-JJ]` | charge tout l'historique, année par année |
-| `uv run energy brief [--dry-run]` | rédige le point du jour (`--dry-run` : affiche le prompt) |
+| `uv run energy brief [--dry-run] [--if-missing]` | rédige le point du jour (`--dry-run` : affiche le prompt ; `--if-missing` : seulement s'il manque) |
+| `uv run energy backup` / `restore <dossier>` | sauvegarde / restaure les points du jour, actualités et journal |
 | `uv run energy daily` | ingest + brief, la tâche du matin ([crontab d'exemple](scripts/crontab.example)) |
 | `uv run energy mcp [--http]` | serveur MCP seul (stdio, ou HTTP sur le port 8001) |
 | `uv run energy web` | site + assistant |
@@ -84,6 +85,8 @@ Le serveur MCP se branche aussi sur Claude Code :
 | `src/energy_briefing/sources/yahoo_ttf.py` | Clôtures TTF via Yahoo Finance (indicatif, non officiel). |
 | `src/energy_briefing/sources/news.py` | 9 flux RSS gratuits : titre, chapô, lien, langue. |
 | `src/energy_briefing/migrations.py` | Liste ordonnée des évolutions du schéma (tables, colonnes). |
+| `src/energy_briefing/ratelimit.py` | Limites de l'assistant public : questions par heure et par visiteur, quota journalier, une question à la fois. |
+| `src/energy_briefing/backup.py` | Sauvegarde et restauration des données non rechargeables depuis les sources. |
 | `src/energy_briefing/db.py` | Application des migrations, écriture ILP, lecture SQL avec l'utilisateur en lecture seule et un délai maximal par requête. |
 | `src/energy_briefing/ingest.py` | Ingestion quotidienne (`run`) et import historique (`backfill`). Une source en panne n'arrête pas les autres ; chaque étape est notée dans `ingest_runs`. |
 | `src/energy_briefing/facts.py` | Tous les calculs : moyennes journalières, extrêmes, écarts, résumés de période, comparaisons N-1. |
@@ -193,6 +196,15 @@ mots-clés. Le Markdown produit par le modèle est converti en HTML côté serve
 brut : pas d'injection de script dans la page. En HTTP, le serveur MCP vérifie le nom d'hôte
 (protection contre le DNS rebinding).
 
+**Relecture du point du jour.** Un second appel au modèle corrige le français (« le prix
+moyenne » → « le prix moyen »). Garde-fou : si la relecture change un seul chiffre ou un seul
+lien, elle est rejetée et le texte d'origine est gardé (`BRIEF_PROOFREAD=false` pour la couper).
+
+**Assistant : dire « je ne trouve pas ».** Le modèle ne doit jamais affirmer qu'une donnée
+n'existe pas : un petit modèle lit mal un `null`. Les outils écrivent donc l'absence en toutes
+lettres (« aucun prix trouvé dans la base pour le … »), et `market_snapshot` ramène une date
+future à aujourd'hui : demander « demain » renvoie les prix de demain dans le champ `tomorrow`.
+
 **Actualités.** Uniquement des sources gratuites et sans paywall, françaises et
 internationales. On ne garde que le titre, le chapô et le lien, jamais l'article.
 
@@ -207,7 +219,8 @@ d'environnement.
   un modèle plus gros (Mistral Small 24B, par exemple) est recommandé pour la mise en ligne.
 - Pas de prix du gaz publié : le TTF Yahoo n'est pas redistribuable et la licence de la série
   de la Banque mondiale n'est pas confirmée. Les stockages de gaz, eux, sont publiés.
-- Pas encore de limitation de débit sur le chat : à ajouter avant toute mise en ligne.
+- Limites de l'assistant public en mémoire : elles repartent de zéro au redémarrage du site.
 
-La suite (mise en ligne sur OVH, nouvelles sources, périodes au choix sur les graphiques,
+Mise en ligne : [DEPLOYMENT.md](DEPLOYMENT.md) (`docker-compose.prod.yml`, `deploy/Caddyfile`).
+La suite ( nouvelles sources, périodes au choix sur les graphiques,
 sécurité du chat public) est décrite dans [docs/PLAN.md](docs/PLAN.md).

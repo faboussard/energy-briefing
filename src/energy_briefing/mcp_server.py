@@ -47,12 +47,35 @@ def _json(value) -> dict:
 
 @mcp.tool()
 def market_snapshot(day: str | None = None) -> dict:
-    """Vue d'ensemble d'une journée : prix électricité (moyenne, min, max, demain si publié,
-    variations), dernier prix TTF, stockages de gaz et actualités des dernières 48 h.
+    """Vue d'ensemble : prix de l'électricité d'aujourd'hui (champ today) et de demain (champ
+    tomorrow) avec leurs variations, stockages de gaz, titres des actualités récentes.
 
-    day : date AAAA-MM-JJ (par défaut aujourd'hui, heure de Paris).
+    Pour aujourd'hui ou demain : appeler SANS day. day (AAAA-MM-JJ) sert seulement à revoir
+    une journée passée.
     """
-    return _json(facts.snapshot(date.fromisoformat(day) if day else None))
+    today = facts.paris_today()
+    # Une date future est ramenée à aujourd'hui : demain se lit alors dans « tomorrow ».
+    # Sans cela, day=demain faisait de demain le « today » de l'outil, et le modèle lisait
+    # « tomorrow: null » comme « prix de demain non publiés ».
+    requested = min(date.fromisoformat(day), today) if day else today
+    snapshot = facts.snapshot(requested)
+    for power in snapshot["power"]:
+        # Un null est mal compris par un petit modèle : on écrit ce que l'absence veut dire.
+        for key, d in (("today", requested), ("tomorrow", requested + timedelta(days=1))):
+            if power[key] is None:
+                power[key] = (
+                    f"aucun prix trouvé dans la base pour le {d.isoformat()} "
+                    "(les prix d'une journée sont publiés la veille vers 13 h)"
+                )
+    if not snapshot["gas"]:
+        snapshot.pop("gas")  # vide = TTF non publié ; un {} faisait croire à « aucune donnée gaz »
+    # Titres seulement : le détail des articles passe par search_news. Le résultat reste
+    # ainsi sous la limite de taille transmise au modèle (12 000 caractères).
+    snapshot["news"] = [
+        {k: article[k] for k in ("published", "source", "title", "link")}
+        for article in snapshot["news"][:10]
+    ]
+    return _json(snapshot)
 
 
 @mcp.tool()

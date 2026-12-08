@@ -7,14 +7,18 @@ le modèle est converti en HTML côté serveur, sans HTML brut autorisé : un mo
 écrirait une balise <script> ne pourrait pas l'injecter dans la page.
 """
 
+import asyncio
+import logging
+import mimetypes
 from contextlib import asynccontextmanager
 from datetime import UTC, date, timedelta
 from pathlib import Path
 from typing import Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from markdown_it import MarkdownIt
 from pydantic import BaseModel, Field
 
@@ -22,20 +26,36 @@ from energy_briefing import briefing, db, facts
 from energy_briefing.chat import EnergyBot
 from energy_briefing.config import settings
 from energy_briefing.llm import LLMUnavailable
+from energy_briefing.ratelimit import ChatLimiter, Limited
 
 STATIC = Path(__file__).parent / "static"
 markdown = MarkdownIt("js-default")  # js-default : HTML brut désactivé, liens javascript: refusés
 bot = EnergyBot()
+limiter = ChatLimiter(
+    per_ip_per_hour=settings.chat_per_ip_per_hour,
+    daily_quota=settings.chat_daily_quota,
+    max_concurrent=settings.chat_max_concurrent,
+)
+log = logging.getLogger("energy_briefing.web")
+UNAVAILABLE = (
+    "L'assistant est momentanément indisponible. Les données et le point du jour restent "
+    "à jour ; réessaie plus tard."
+)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await bot.start()  # lance le serveur MCP une fois, au démarrage
+    if settings.chat_enabled:
+        await bot.start()  # lance le serveur MCP une fois, au démarrage
     yield
-    await bot.stop()
+    if settings.chat_enabled:
+        await bot.stop()
 
 
 app = FastAPI(title="Le Point Énergie", lifespan=lifespan)
+# L'image Docker n'a pas la table des types MIME du système : on déclare celui des polices.
+mimetypes.add_type("font/woff2", ".woff2")
+app.mount("/fonts", StaticFiles(directory=STATIC / "fonts"), name="fonts")
 
 
 class Message(BaseModel):
@@ -61,17 +81,61 @@ def config() -> dict:
         "zones": list(settings.power_zones),
         "publish_ttf": settings.publish_ttf,
         "compare_metrics": facts.published_metrics(),
+        "chat_enabled": settings.chat_enabled,
     }
 
 
-@app.post("/api/chat")
-async def chat(request: ChatRequest) -> dict:
+def _last_power_ts():
+    # Sur une table vide, QuestDB ne renvoie aucune ligne pour max(ts) (PostgreSQL : NULL).
+    rows = db.query("SELECT max(ts) ts FROM power_prices")
+    return rows[0]["ts"] if rows else None
+
+
+@app.get("/healthz")
+def healthz() -> dict:
+    """État du site pour Docker et la surveillance : 503 si la base ne répond pas.
+
+    Seule la connexion à la base compte : une base neuve, encore sans tables (avant la
+    première ingestion), est « en bonne santé ». Le modèle n'est pas vérifié : le site doit
+    rester servi PC éteint.
+    """
     try:
-        result = await bot.ask([m.model_dump() for m in request.messages])
-    except LLMUnavailable as exc:
-        raise HTTPException(503, str(exc)) from exc
-    except httpx.HTTPError as exc:
-        raise HTTPException(502, f"Erreur du modèle : {exc}") from exc
+        db.query("SELECT 1")
+    except Exception as exc:  # noqa: BLE001
+        log.error("healthz : base injoignable : %s", exc)
+        raise HTTPException(503, "base de données injoignable") from exc
+    status: dict = {"status": "ok", "last_power_price": None, "last_briefing": None}
+    try:  # informatif seulement
+        last = _last_power_ts()
+        latest = briefing.latest()
+        status["last_power_price"] = last.isoformat() if last else None
+        status["last_briefing"] = latest["date"] if latest else None
+    except Exception as exc:  # noqa: BLE001
+        status["detail"] = f"données indisponibles : {type(exc).__name__}"
+    return status
+
+
+@app.post("/api/chat")
+async def chat(request: ChatRequest, http: Request) -> dict:
+    if not settings.chat_enabled:
+        raise HTTPException(503, "L'assistant est désactivé sur ce site.")
+    # Derrière Caddy, uvicorn (--proxy-headers) remplace l'adresse du proxy par celle du
+    # visiteur, lue dans X-Forwarded-For.
+    ip = http.client.host if http.client else "inconnue"
+    try:
+        async with limiter.slot(ip):
+            result = await asyncio.wait_for(
+                bot.ask([m.model_dump() for m in request.messages]), settings.chat_timeout_s
+            )
+    except Limited as exc:
+        headers = {"Retry-After": str(exc.retry_after)}
+        raise HTTPException(429, exc.message, headers=headers) from None
+    except TimeoutError as exc:
+        raise HTTPException(504, "La question a pris trop de temps : reformule-la.") from exc
+    except (LLMUnavailable, httpx.HTTPError) as exc:
+        # Le détail (adresse interne du modèle...) va dans les logs, pas au visiteur.
+        log.warning("assistant indisponible : %s", exc)
+        raise HTTPException(503, UNAVAILABLE) from exc
     return {**result, "html": markdown.render(result["answer"])}
 
 
@@ -103,7 +167,7 @@ def power_daily(days: int = Query(90, ge=7, le=365)) -> dict:
 @app.get("/api/power/intraday")
 def power_intraday() -> dict:
     """Courbe au pas de 15 min de la journée la plus récente publiée (demain après 13 h)."""
-    last = db.query("SELECT max(ts) ts FROM power_prices")[0]["ts"]
+    last = _last_power_ts()
     if last is None:
         return {"day": None, "series": {}}
     day = facts.paris_day(last)
@@ -126,6 +190,16 @@ def compare(
     if metric not in facts.published_metrics():
         raise HTTPException(404, "Indicateur non publié.")
     return facts.compare_year(metric, days)
+
+
+@app.get("/api/history")
+def history() -> dict:
+    """Historique long (depuis 2015) : prix mensuel de l'électricité en France, stockages
+    de gaz par semaine (France et UE)."""
+    return {
+        "power": {"FR": facts.monthly_power("FR")},
+        "storage": {c: facts.weekly_storage(c) for c in ("FR", "EU")},
+    }
 
 
 @app.get("/api/gas")
