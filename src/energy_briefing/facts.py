@@ -35,40 +35,89 @@ def _r(value: float | None, digits: int = 1) -> float | None:
     return None if value is None else round(value, digits)
 
 
-def daily_power(zone: str, days: int) -> list[dict]:
-    """Moyenne, minimum et maximum journaliers (journées de Paris)."""
+def paris_midnight_utc(day: date) -> datetime:
+    """Minuit heure de Paris, en UTC naïf (le format des horodatages QuestDB)."""
+    midnight = datetime(day.year, day.month, day.day, tzinfo=PARIS)
+    return midnight.astimezone(UTC).replace(tzinfo=None)
+
+
+def daily_power_range(zone: str, start: date, end: date) -> list[dict]:
+    """Moyenne, minimum et maximum de chaque journée de Paris, de start à end inclus.
+
+    La fenêtre commence à minuit heure de Paris : sinon le premier jour serait partiel
+    et sa moyenne fausse.
+    """
     rows = db.query(
         """
         SELECT ts, avg(price_eur_mwh) avg, min(price_eur_mwh) min, max(price_eur_mwh) max,
                sum(CASE WHEN price_eur_mwh < 0 THEN 1 ELSE 0 END) negative_slots
         FROM power_prices
-        WHERE zone = %s AND ts >= dateadd('d', %s, now())
+        WHERE zone = %s AND ts >= %s AND ts < %s
         SAMPLE BY 1d ALIGN TO CALENDAR TIME ZONE 'Europe/Paris'
         ORDER BY ts
         """,
-        (zone, -days - 1),
+        (zone, paris_midnight_utc(start), paris_midnight_utc(end + timedelta(days=1))),
     )
     return [
         {
             "day": paris_day(r["ts"]).isoformat(),
             "avg": _r(r["avg"]),
-            "min": _r(r["min"]),
-            "max": _r(r["max"]),
-            "negative_slots": r["negative_slots"],
+            "min": _r(r["min"], 2),  # 2 décimales : -0,01 €/MWh ne doit pas devenir -0,0
+            "max": _r(r["max"], 2),
+            # Un créneau = un quart d'heure : on donne directement des heures.
+            "negative_hours": r["negative_slots"] / 4,
         }
         for r in rows
     ]
 
 
+def daily_power(zone: str, days: int) -> list[dict]:
+    """Les `days` derniers jours, plus demain si les prix sont publiés."""
+    today = paris_today()
+    return daily_power_range(zone, today - timedelta(days=days), today + timedelta(days=1))
+
+
+def summarize_days(
+    days: list[dict], start: date | None = None, end: date | None = None
+) -> dict | None:
+    """Jour le plus cher, le moins cher et moyenne de la période : le modèle n'a rien à calculer.
+
+    Avec start et end, liste aussi les journées absentes de la source.
+    """
+    if not days:
+        return None
+    present = {d["day"] for d in days}
+    missing = []
+    if start and end:
+        n = (end - start).days + 1
+        missing = [
+            (start + timedelta(days=i)).isoformat()
+            for i in range(n)
+            if (start + timedelta(days=i)).isoformat() not in present
+        ]
+    high = max(days, key=lambda d: d["avg"])
+    low = min(days, key=lambda d: d["avg"])
+    return {
+        "period": f"{days[0]['day']} -> {days[-1]['day']}",
+        "days_count": len(days),
+        "period_avg": _r(sum(d["avg"] for d in days) / len(days)),
+        "highest_day": {"day": high["day"], "avg": high["avg"]},
+        "lowest_day": {"day": low["day"], "avg": low["avg"]},
+        "highest_slot": max(d["max"] for d in days),
+        "lowest_slot": min(d["min"] for d in days),
+        "negative_hours": sum(d["negative_hours"] for d in days),
+        "missing_days": missing,
+    }
+
+
 def _extremes(zone: str, day: date) -> dict:
     """Heure (Paris) du prix le plus bas et du plus haut de la journée."""
-    start = datetime(day.year, day.month, day.day, tzinfo=PARIS).astimezone(UTC)
     rows = db.query(
         """
         SELECT ts, price_eur_mwh FROM power_prices
         WHERE zone = %s AND ts >= %s AND ts < %s ORDER BY ts
         """,
-        (zone, start.replace(tzinfo=None), (start + timedelta(days=1)).replace(tzinfo=None)),
+        (zone, paris_midnight_utc(day), paris_midnight_utc(day + timedelta(days=1))),
     )
     if not rows:
         return {}
@@ -154,7 +203,13 @@ def storage_facts() -> list[dict]:
                     (last["withdrawal_gwh"] or 0) - (last["injection_gwh"] or 0)
                 ),
                 "full_pct_7_days_ago": _r(week_ago["full_pct"], 2) if week_ago else None,
+                "change_vs_7_days_pt": (
+                    _r(last["full_pct"] - week_ago["full_pct"], 2) if week_ago else None
+                ),
                 "full_pct_1_year_ago": _r(year_ago[0]["full_pct"], 2) if year_ago else None,
+                "change_vs_1_year_pt": (
+                    _r(last["full_pct"] - year_ago[0]["full_pct"], 2) if year_ago else None
+                ),
             }
         )
     return facts

@@ -1,8 +1,8 @@
 """Appel au modèle de langage : Ollama (local, open source) par défaut, Claude en option.
 
 Ollama fait tourner le modèle sur la machine (GPU) : aucune donnée ne sort.
-LLM_PROVIDER=anthropic bascule sur l'API Claude (clé ANTHROPIC_API_KEY,
-installer l'extra : uv sync --extra anthropic).
+LLM_PROVIDER=anthropic bascule la rédaction du point du jour sur l'API Claude
+(clé ANTHROPIC_API_KEY, installer l'extra : uv sync --extra anthropic).
 """
 
 import re
@@ -11,26 +11,38 @@ import httpx
 
 from energy_briefing.config import settings
 
+THINK_RE = re.compile(r"<think>.*?</think>", flags=re.DOTALL)
+
+
+def ollama_payload(
+    messages: list[dict], tools: list[dict] | None = None, think: bool = False
+) -> dict:
+    payload = {
+        "model": settings.ollama_model,
+        "messages": messages,
+        "stream": False,
+        # Les modèles « qui réfléchissent » (Qwen3...) peuvent raisonner avant de répondre :
+        # plus lent, mais plus rigoureux. Désactivé pour le chat, activé pour le point du jour.
+        "think": think,
+        "options": {"temperature": 0.2, "num_ctx": 16384},
+    }
+    if tools:
+        payload["tools"] = tools
+    return payload
+
+
+def clean(text: str) -> str:
+    return THINK_RE.sub("", text or "").strip()
+
 
 def _ollama(system: str, user: str) -> tuple[str, str]:
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    # Long délai : au premier appel, le modèle se charge en mémoire GPU.
     response = httpx.post(
-        f"{settings.ollama_url}/api/chat",
-        json={
-            "model": settings.ollama_model,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-            "stream": False,
-            "options": {"temperature": 0.3, "num_ctx": 16384},
-        },
-        timeout=600,  # premier appel : le modèle se charge en mémoire GPU
+        f"{settings.ollama_url}/api/chat", json=ollama_payload(messages, think=True), timeout=900
     )
     response.raise_for_status()
-    text = response.json()["message"]["content"]
-    # Certains modèles (Qwen3...) écrivent leur raisonnement entre balises <think>.
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
-    return text, f"ollama/{settings.ollama_model}"
+    return clean(response.json()["message"]["content"]), f"ollama/{settings.ollama_model}"
 
 
 def _anthropic(system: str, user: str) -> tuple[str, str]:

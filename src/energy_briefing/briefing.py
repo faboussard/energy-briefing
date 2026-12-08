@@ -17,13 +17,16 @@ Structure imposée :
 ### À surveiller
 
 Règles :
-- Utilise UNIQUEMENT les chiffres fournis dans les données, sans en calculer de nouveaux.
+- Utilise UNIQUEMENT les chiffres fournis dans les données, sans en calculer de nouveaux :
+  les écarts (change_..._pct en %, change_..._pt en points) sont déjà calculés.
   Unité : €/MWh. Écris les nombres à la française (280,2 €/MWh ; -11,7 %).
 - Les prix d'électricité sont les prix day-ahead (fixés la veille pour le lendemain).
   Si les prix de demain sont fournis, commente-les : c'est l'information la plus fraîche.
-- Pour relier une actualité à un mouvement de prix, présente-le comme une explication
-  possible (« ce repli peut refléter… ») et cite la source avec un lien Markdown.
-  N'invente aucun facteur (météo, nucléaire, éolien…) qui n'est pas dans les actualités.
+- Tu ne relies une actualité à un mouvement de prix QUE si l'article parle du même produit
+  (électricité ou gaz) et du même sens (hausse ou baisse). Présente-le comme une explication
+  possible (« ce repli peut refléter… ») avec un lien Markdown [titre](lien) vers l'article.
+- N'invente aucune cause (demande, météo, nucléaire, éolien, géopolitique…) absente des
+  actualités. Sans article qui explique un mouvement, décris le mouvement sans l'expliquer.
 - Si une donnée manque (stockages, prix de demain), ne la mentionne pas.
 - Le prix TTF est indicatif (source non officielle) : précise-le une fois.
 - Aucune prévision chiffrée, aucun conseil d'achat ou de vente."""

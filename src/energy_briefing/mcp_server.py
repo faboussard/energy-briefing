@@ -11,11 +11,11 @@ Même si le modèle écrivait un DROP TABLE, c'est la base qui le refuserait.
 
 Transports :
 - stdio (défaut) pour Claude Code / Claude Desktop, qui lancent le serveur eux-mêmes ;
-- HTTP (streamable-http) pour Open WebUI, qui se connecte à une URL.
+- HTTP (streamable-http) pour un client qui se connecte à une URL.
 """
 
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import psycopg
 from mcp.server import MCPServer
@@ -29,7 +29,8 @@ MAX_ROWS = 200
 INSTRUCTIONS = """\
 Données de marché de l'énergie (Europe), stockées dans QuestDB et mises à jour chaque jour.
 Commence par market_snapshot pour une vue d'ensemble, latest_briefing pour le point du jour.
-Tables : power_prices (prix day-ahead électricité, €/MWh, pas de 15 min, par zone FR/DE),
+Tables : power_prices (prix day-ahead électricité, €/MWh, une ligne par quart d'heure : 4 lignes
+= 1 heure, par zone FR/DE),
 gas_prices (TTF, clôture quotidienne, €/MWh, indicatif), gas_storage (remplissage des
 stockages de gaz, %), news (actualités), briefings (points du jour rédigés).
 Les horodatages sont en UTC ; les journées de marché sont celles de Paris."""
@@ -53,13 +54,29 @@ def market_snapshot(day: str | None = None) -> dict:
 
 
 @mcp.tool()
-def power_history(zone: str = "FR", days: int = 30) -> dict:
-    """Prix day-ahead journaliers (moyenne, min, max en €/MWh) d'une zone sur N jours.
+def power_history(
+    zone: str = "FR", start: str | None = None, end: str | None = None, days: int = 30
+) -> dict:
+    """Prix day-ahead de l'électricité par jour (moyenne, min, max en €/MWh) sur une période,
+    avec un résumé déjà calculé : moyenne de la période, jour le plus cher, jour le moins cher.
 
-    zone : FR ou DE. days : 1 à 365.
+    zone : FR ou DE. start, end : dates AAAA-MM-JJ incluses (ex. novembre 2026 :
+    start='2026-11-01', end='2026-11-30'). Sans start : les `days` derniers jours.
     """
-    days = max(1, min(days, 365))
-    return _json({"zone": zone.upper(), "daily": facts.daily_power(zone.upper(), days)})
+    zone = zone.upper()
+    if start:
+        first = date.fromisoformat(start)
+        last = date.fromisoformat(end) if end else facts.paris_today()
+        if (last - first).days > 366:
+            raise ToolError("Période trop longue : un an au maximum.")
+    else:
+        last = facts.paris_today()
+        first = last - timedelta(days=max(1, min(days, 365)))
+    daily = facts.daily_power_range(zone, first, last)
+    if not daily:
+        raise ToolError(f"Aucun prix pour {zone} sur cette période.")
+    summary = facts.summarize_days(daily, first, last)
+    return _json({"zone": zone, "summary": summary, "daily": daily})
 
 
 @mcp.tool()
@@ -139,10 +156,10 @@ def run(http: bool = False, host: str = "127.0.0.1", port: int = 8001) -> None:
         mcp.run()  # stdio
         return
     # Protection contre le DNS rebinding : on n'accepte que les noms d'hôte attendus.
-    # host.docker.internal / mcp : Open WebUI appelle le serveur depuis un conteneur.
+    # mcp : nom du service dans docker compose, pour un client dans un autre conteneur.
     security = TransportSecuritySettings(
         allowed_hosts=[f"{h}:{port}" for h in ("127.0.0.1", "localhost", host, "mcp")]
         + [f"host.docker.internal:{port}"],
-        allowed_origins=["http://127.0.0.1:3000", "http://localhost:3000"],
+        allowed_origins=["http://127.0.0.1:8000", "http://localhost:8000"],
     )
     mcp.run(transport="streamable-http", host=host, port=port, transport_security=security)

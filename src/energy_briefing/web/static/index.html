@@ -3,236 +3,338 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Le Point Énergie</title>
-<meta name="description" content="Point quotidien des marchés européens de l'électricité et du gaz.">
+<title>Point Énergie</title>
+<meta name="description" content="Point quotidien des marchés européens de l'électricité et du gaz, avec un assistant qui interroge les données.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,700;1,6..72,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
   :root {
     color-scheme: light;
-    --paper: #faf8f3;
-    --card: #fffefb;
-    --ink: #1a1917;
-    --ink-2: #55524b;
-    --ink-3: #85817a;
-    --rule: #d9d4c7;
-    --rule-soft: #ebe7dd;
-    --accent: #8c2f1b;
+    --bg: #f6f6f4;
+    --surface: #ffffff;
+    --muted: #f1f0ed;
+    --border: #e6e4df;
+    --ink: #111110;
+    --ink-2: #5d5b56;
+    --ink-3: #8d8a84;
+    --focus: #2a78d6;
     /* séries (palette validée : contraste et daltonisme) */
     --fr: #2a78d6;
     --de: #eb6834;
     --eu: #1baf7a;
     --gas: #6250d6;
-    --serif: "Newsreader", Georgia, "Times New Roman", serif;
-    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --radius: 16px;
+    --shadow: 0 1px 2px rgba(17, 17, 16, .04), 0 1px 1px rgba(17, 17, 16, .02);
+    --sans: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
   body {
     margin: 0;
-    background: var(--paper);
+    background: var(--bg);
     color: var(--ink);
-    font: 16px/1.55 var(--sans);
+    font: 15px/1.55 var(--sans);
+    -webkit-font-smoothing: antialiased;
   }
   a { color: inherit; }
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .label {
+    font-size: 12px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3);
+  }
 
-  /* ---------- En-tête façon journal ---------- */
-  .masthead { padding: 20px 0 0; text-align: center; }
-  .masthead .meta {
-    display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-    font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2);
-    border-bottom: 1px solid var(--rule); padding-bottom: 8px;
+  /* ---------- Barre du haut ---------- */
+  .topbar {
+    position: sticky; top: 0; z-index: 10;
+    background: rgba(246, 246, 244, .85); backdrop-filter: saturate(1.4) blur(10px);
+    border-bottom: 1px solid var(--border);
   }
-  .masthead h1 {
-    font: 700 clamp(40px, 8vw, 76px)/1 var(--serif);
-    letter-spacing: -.02em; margin: 18px 0 6px;
+  .topbar .wrap { display: flex; align-items: center; gap: 16px; height: 60px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; letter-spacing: -.01em; text-decoration: none; }
+  .brand .logo {
+    width: 28px; height: 28px; border-radius: 8px; background: var(--ink);
+    display: grid; place-items: center;
   }
-  .masthead .tagline {
-    font: italic 400 18px/1.4 var(--serif); color: var(--ink-2); margin: 0 0 16px;
+  .topbar .date { color: var(--ink-2); font-size: 14px; margin-left: auto; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; border: 0; cursor: pointer;
+    background: var(--ink); color: #fff; border-radius: 999px; padding: 9px 16px;
+    font-size: 14px; font-weight: 500; text-decoration: none; white-space: nowrap;
   }
-  .double-rule { border: 0; border-top: 3px double var(--ink); margin: 0; }
+  .btn:hover { background: #2b2a28; }
+  .btn.ghost { background: var(--surface); color: var(--ink); border: 1px solid var(--border); }
+  .btn.ghost:hover { background: var(--muted); }
+
+  /* ---------- Intro ---------- */
+  .hero { padding: 40px 0 24px; }
+  .hero h1 {
+    font-size: clamp(30px, 4.6vw, 46px); line-height: 1.08; letter-spacing: -.035em;
+    font-weight: 600; margin: 0 0 12px; max-width: 18ch;
+  }
+  .hero p { font-size: 17px; color: var(--ink-2); margin: 0; max-width: 60ch; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2);
+    background: var(--surface); border: 1px solid var(--border); border-radius: 999px;
+    padding: 4px 10px 4px 8px; margin-bottom: 16px;
+  }
+  .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: #0ca30c; }
 
   /* ---------- Chiffres clés ---------- */
-  .tiles {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    border-bottom: 1px solid var(--rule);
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; }
+  .tile { padding: 16px; }
+  .tile .head { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
+  .tile .head .when { color: var(--ink-3); margin-left: auto; font-size: 12px; }
+  .tile .key { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .tile .value { font-size: 28px; font-weight: 600; letter-spacing: -.02em; margin-top: 10px; font-variant-numeric: tabular-nums; }
+  .tile .unit { font-size: 13px; font-weight: 400; color: var(--ink-3); margin-left: 4px; letter-spacing: 0; }
+  .tile .delta {
+    display: inline-flex; align-items: center; gap: 4px; margin-top: 8px;
+    font-size: 12px; color: var(--ink-2); background: var(--muted); border-radius: 999px; padding: 2px 8px;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
   }
-  .tile { padding: 16px 16px 14px; border-right: 1px solid var(--rule-soft); }
-  .tile:last-child { border-right: 0; }
-  .tile .label {
-    font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
-    color: var(--ink-2); display: flex; align-items: center; gap: 6px;
-  }
-  .tile .key { width: 14px; height: 2px; border-radius: 1px; display: inline-block; flex: none; }
-  .tile .when { font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--ink-3); font-size: 12px; }
-  .tile .value {
-    font: 500 30px/1.1 var(--serif); margin-top: 6px; font-variant-numeric: tabular-nums;
-  }
-  .tile .unit { font: 400 13px var(--sans); color: var(--ink-2); margin-left: 4px; }
-  .tile .delta { font-size: 13px; color: var(--ink-2); margin-top: 4px; font-variant-numeric: tabular-nums; }
   .tile .delta b { color: var(--ink); font-weight: 600; }
 
-  /* ---------- Article + colonne ---------- */
-  .layout {
-    display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 40px;
-    padding: 32px 0 8px;
-  }
-  .kicker {
-    font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
-    color: var(--accent); margin: 0 0 8px;
-  }
-  article.briefing { font: 400 19px/1.65 var(--serif); }
-  article.briefing h2 {
-    font: 700 clamp(28px, 4vw, 38px)/1.15 var(--serif); letter-spacing: -.01em;
-    margin: 0 0 12px;
-  }
+  /* ---------- Point du jour + colonne ---------- */
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; padding: 20px 0 0; align-items: start; }
+  article.briefing { padding: 28px 32px; }
+  article.briefing .label { margin-bottom: 10px; display: block; }
+  article.briefing h2 { font-size: clamp(24px, 3vw, 30px); line-height: 1.2; letter-spacing: -.025em; font-weight: 600; margin: 0 0 8px; }
   article.briefing h3 {
-    font: 600 13px/1.3 var(--sans); letter-spacing: .08em; text-transform: uppercase;
-    margin: 28px 0 6px; padding-top: 14px; border-top: 1px solid var(--rule-soft);
+    font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3);
+    margin: 28px 0 8px;
   }
-  article.briefing p { margin: 0 0 14px; }
-  article.briefing ul { padding-left: 20px; margin: 0 0 14px; }
-  article.briefing li { margin-bottom: 6px; }
-  article.briefing a { text-decoration-color: var(--rule); text-underline-offset: 3px; }
+  article.briefing p, article.briefing li { font-size: 16px; line-height: 1.7; color: #2a2926; }
+  article.briefing p { margin: 0 0 12px; }
+  article.briefing ul { padding-left: 18px; margin: 0 0 12px; }
+  article.briefing li { margin-bottom: 4px; }
+  article.briefing strong { color: var(--ink); font-weight: 600; }
+  article.briefing a { text-decoration-color: var(--border); text-underline-offset: 3px; }
   article.briefing a:hover { text-decoration-color: var(--ink); }
-  .byline {
-    font-size: 13px; color: var(--ink-2); margin: 0 0 20px; padding-bottom: 14px;
-    border-bottom: 1px solid var(--rule-soft);
-  }
-  .disclaimer {
-    font-size: 13px; color: var(--ink-3); border-top: 1px solid var(--rule-soft);
-    padding-top: 12px; margin-top: 24px;
-  }
-  .empty { font: italic 18px/1.6 var(--serif); color: var(--ink-2); }
-  code { font: 14px ui-monospace, "SFMono-Regular", Menlo, monospace; background: var(--rule-soft); padding: 1px 5px; border-radius: 3px; }
+  article.briefing .byline { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; color: var(--ink-3); margin: 0 0 20px; }
+  article.briefing .byline .model { font-family: var(--mono); font-size: 12px; background: var(--muted); border-radius: 6px; padding: 1px 6px; color: var(--ink-2); }
+  article.briefing .disclaimer { font-size: 13px; line-height: 1.5; color: var(--ink-3); border-top: 1px solid var(--border); padding-top: 14px; margin-top: 20px; }
+  .empty { color: var(--ink-2); }
+  code { font: 13px var(--mono); background: var(--muted); padding: 1px 6px; border-radius: 6px; }
 
-  aside h2 {
-    font: 600 13px/1.3 var(--sans); letter-spacing: .08em; text-transform: uppercase;
-    margin: 0 0 4px; padding-bottom: 8px; border-bottom: 2px solid var(--ink);
+  aside { display: grid; gap: 20px; }
+  .ask { padding: 20px; }
+  .ask h3 { font-size: 18px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 4px; }
+  .ask p { font-size: 14px; color: var(--ink-2); margin: 0 0 14px; }
+  .suggestions { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+  .chip {
+    text-align: left; cursor: pointer; background: var(--muted); border: 1px solid transparent;
+    border-radius: 10px; padding: 8px 12px; font-size: 13.5px; color: var(--ink);
   }
-  .news { list-style: none; margin: 0 0 28px; padding: 0; }
-  .news li { padding: 12px 0; border-bottom: 1px solid var(--rule-soft); }
-  .news a { font: 500 17px/1.35 var(--serif); text-decoration: none; display: block; }
+  .chip:hover { border-color: var(--border); background: var(--surface); }
+  .news-card { padding: 20px; }
+  .news-card .label { display: block; margin-bottom: 4px; }
+  .news { list-style: none; margin: 0; padding: 0; }
+  .news li { padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .news li:last-child { border-bottom: 0; padding-bottom: 0; }
+  .news a { font-size: 14.5px; font-weight: 500; line-height: 1.4; text-decoration: none; display: block; }
   .news a:hover { text-decoration: underline; text-underline-offset: 3px; }
   .news .src { font-size: 12px; color: var(--ink-3); margin-top: 4px; }
 
-  .ask {
-    background: var(--card); border: 1px solid var(--rule); border-top: 3px solid var(--ink);
-    padding: 18px;
-  }
-  .ask h3 { font: 700 22px/1.2 var(--serif); margin: 0 0 6px; }
-  .ask p { font-size: 14px; color: var(--ink-2); margin: 0 0 14px; }
-  .ask a.button {
-    display: inline-block; background: var(--ink); color: var(--paper); text-decoration: none;
-    font-weight: 500; font-size: 14px; padding: 10px 16px; border-radius: 2px;
-  }
-  .ask a.button:hover { background: #3a3833; }
-  .ask a.button:focus-visible, a:focus-visible, .chart svg:focus-visible {
-    outline: 2px solid var(--fr); outline-offset: 2px;
-  }
-
   /* ---------- Graphiques ---------- */
-  .section-title {
-    font: 700 28px/1.2 var(--serif); margin: 36px 0 4px; padding-top: 16px;
-    border-top: 3px double var(--ink);
-  }
-  .section-sub { color: var(--ink-2); font-size: 14px; margin: 0 0 20px; }
-  .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 40px; }
-  figure.chart { margin: 0; min-width: 0; }
-  figure.chart h3 { font: 600 17px/1.3 var(--serif); margin: 0 0 2px; }
-  figure.chart .sub { font-size: 13px; color: var(--ink-2); margin: 0 0 8px; }
+  .section-head { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin: 40px 0 14px; flex-wrap: wrap; }
+  .section-head h2 { font-size: 24px; letter-spacing: -.025em; font-weight: 600; margin: 0; }
+  .section-head p { color: var(--ink-3); font-size: 13px; margin: 0; }
+  .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  figure.chart { margin: 0; min-width: 0; padding: 20px; }
+  figure.chart h3 { font-size: 15px; font-weight: 600; margin: 0 0 2px; letter-spacing: -.01em; }
+  figure.chart .sub { font-size: 13px; color: var(--ink-3); margin: 0 0 10px; }
   .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); margin-bottom: 4px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   .legend i { width: 16px; height: 2px; border-radius: 1px; display: inline-block; }
   .plot { position: relative; }
   .plot svg { display: block; width: 100%; height: auto; overflow: visible; }
   .plot .axis text { font: 11px var(--sans); fill: var(--ink-3); font-variant-numeric: tabular-nums; }
-  .plot .grid line { stroke: var(--rule-soft); stroke-width: 1; }
-  .plot .baseline { stroke: var(--rule); stroke-width: 1; }
+  .plot .grid line { stroke: #efeee9; stroke-width: 1; }
+  .plot .baseline { stroke: var(--border); stroke-width: 1; }
   .plot .endlabel { font: 500 12px var(--sans); fill: var(--ink-2); }
   .tooltip {
-    position: absolute; pointer-events: none; background: var(--card); border: 1px solid var(--rule);
-    box-shadow: 0 2px 8px rgba(26,25,23,.08); padding: 8px 10px; font-size: 12px;
+    position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; box-shadow: 0 6px 20px rgba(17,17,16,.08); padding: 8px 10px; font-size: 12px;
     min-width: 130px; opacity: 0; transition: opacity .1s; z-index: 2;
   }
-  .tooltip .tt-x { color: var(--ink-2); margin-bottom: 4px; }
+  .tooltip .tt-x { color: var(--ink-3); margin-bottom: 4px; }
   .tooltip .row { display: flex; align-items: center; gap: 8px; }
   .tooltip .row i { width: 12px; height: 2px; border-radius: 1px; }
   .tooltip .row b { font-weight: 600; font-variant-numeric: tabular-nums; }
   .tooltip .row span { color: var(--ink-2); }
-  details.data { margin-top: 6px; font-size: 13px; color: var(--ink-2); }
-  details.data summary { cursor: pointer; }
+  details.data { margin-top: 8px; font-size: 13px; color: var(--ink-2); }
+  details.data summary { cursor: pointer; color: var(--ink-3); }
   details.data .scroll { max-height: 220px; overflow: auto; margin-top: 6px; }
   details.data table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-  details.data th, details.data td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--rule-soft); }
+  details.data th, details.data td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--border); }
   details.data th:first-child, details.data td:first-child { text-align: left; }
 
-  footer {
-    margin: 48px 0 0; padding: 18px 0 32px; border-top: 1px solid var(--rule);
-    font-size: 13px; color: var(--ink-2);
-  }
-  footer p { margin: 0 0 6px; }
+  footer { margin: 48px 0 0; padding: 20px 0 40px; border-top: 1px solid var(--border); font-size: 13px; color: var(--ink-3); }
+  footer p { margin: 0 0 6px; max-width: 90ch; }
+  footer strong { color: var(--ink-2); font-weight: 500; }
 
-  @media (max-width: 900px) {
-    .layout { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  /* ---------- Panneau de chat ---------- */
+  .drawer { position: fixed; inset: 0; z-index: 50; pointer-events: none; }
+  .drawer .backdrop { position: absolute; inset: 0; background: rgba(17,17,16,.25); opacity: 0; transition: opacity .2s; }
+  .drawer .panel {
+    position: absolute; top: 0; right: 0; bottom: 0; width: min(460px, 100%);
+    background: var(--surface); border-left: 1px solid var(--border); box-shadow: -12px 0 40px rgba(17,17,16,.08);
+    display: flex; flex-direction: column; transform: translateX(100%); transition: transform .25s ease;
+  }
+  .drawer.open { pointer-events: auto; }
+  .drawer.open .backdrop { opacity: 1; }
+  .drawer.open .panel { transform: none; }
+  .panel header { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .panel header h2 { font-size: 15px; font-weight: 600; margin: 0; }
+  .panel header .badge { font: 11.5px var(--mono); color: var(--ink-2); background: var(--muted); border-radius: 6px; padding: 2px 6px; }
+  .icon-btn { margin-left: auto; border: 0; background: transparent; cursor: pointer; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--ink-2); }
+  .icon-btn:hover { background: var(--muted); color: var(--ink); }
+  .messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .intro { color: var(--ink-2); font-size: 14px; }
+  .intro p { margin: 0 0 12px; }
+  .msg.user {
+    align-self: flex-end; max-width: 85%; background: var(--ink); color: #fff;
+    border-radius: 16px 16px 4px 16px; padding: 9px 13px; font-size: 14.5px; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .msg.bot { align-self: flex-start; max-width: 100%; font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere; }
+  .msg.bot p { margin: 0 0 8px; }
+  .msg.bot ul, .msg.bot ol { margin: 0 0 8px; padding-left: 18px; }
+  .msg.bot table { border-collapse: collapse; font-size: 13px; margin: 6px 0; }
+  .msg.bot th, .msg.bot td { border-bottom: 1px solid var(--border); padding: 3px 8px; text-align: left; }
+  .msg.bot a { text-underline-offset: 3px; text-decoration-color: var(--border); }
+  .msg.bot .tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .msg.bot .tools span { font: 11.5px var(--mono); color: var(--ink-2); background: var(--muted); border-radius: 6px; padding: 2px 6px; }
+  .msg.error { color: #a1281e; font-size: 14px; }
+  .typing { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-3); font-size: 13px; }
+  .typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); animation: blink 1.2s infinite; }
+  .typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
+  .composer { border-top: 1px solid var(--border); padding: 12px 16px 14px; }
+  .composer form { display: flex; gap: 8px; align-items: flex-end; background: var(--muted); border: 1px solid var(--border); border-radius: 14px; padding: 6px 6px 6px 12px; }
+  .composer form:focus-within { border-color: #c9c6bf; background: var(--surface); }
+  .composer textarea {
+    flex: 1; border: 0; background: transparent; resize: none; font: 14.5px/1.5 var(--sans); color: var(--ink);
+    max-height: 140px; padding: 6px 0; outline: none;
+  }
+  .composer .send { border: 0; cursor: pointer; width: 34px; height: 34px; border-radius: 10px; background: var(--ink); color: #fff; display: grid; place-items: center; flex: none; }
+  .composer .send:disabled { opacity: .35; cursor: default; }
+  .composer .hint { font-size: 11.5px; color: var(--ink-3); margin-top: 6px; }
+
+  @media (prefers-reduced-motion: reduce) { .drawer .panel, .drawer .backdrop { transition: none; } .typing i { animation: none; } }
+  @media (max-width: 960px) {
+    .layout { grid-template-columns: minmax(0, 1fr); }
     .charts { grid-template-columns: minmax(0, 1fr); }
   }
   @media (max-width: 560px) {
-    .masthead .meta { justify-content: center; }
-    .tile { border-right: 0; border-bottom: 1px solid var(--rule-soft); }
-    article.briefing { font-size: 18px; }
+    .topbar .date { display: none; }
+    .topbar .btn { margin-left: auto; }
+    article.briefing { padding: 20px; }
+    .hero { padding-top: 28px; }
   }
 </style>
 </head>
 <body>
+<div class="topbar">
+  <div class="wrap">
+    <a class="brand" href="/">
+      <span class="logo" aria-hidden="true">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="#fff"><path d="M13.5 2 4 14h7l-1.5 8L20 10h-7l.5-8Z"/></svg>
+      </span>
+      Point Énergie
+    </a>
+    <span class="date" id="today"></span>
+    <button class="btn" type="button" data-open-chat>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>
+      Poser une question
+    </button>
+  </div>
+</div>
+
 <div class="wrap">
-  <header class="masthead">
-    <div class="meta"><span id="edition">Édition du jour</span><span>Électricité · Gaz · Europe</span></div>
-    <h1>Le Point Énergie</h1>
-    <p class="tagline">Les marchés de l'électricité et du gaz, chaque matin, en cinq minutes.</p>
-    <hr class="double-rule">
-  </header>
+  <section class="hero">
+    <span class="pill"><span class="dot"></span><span id="freshness">Données de marché du jour</span></span>
+    <h1>L'électricité et le gaz, résumés chaque matin.</h1>
+    <p>Prix day-ahead, gaz TTF, stockages et actualités, analysés par un modèle open source qui tourne en local et interroge les données en direct.</p>
+  </section>
 
   <section class="tiles" id="tiles" aria-label="Chiffres clés"></section>
 
   <div class="layout">
-    <main>
-      <p class="kicker">Le point du jour</p>
-      <article class="briefing" id="briefing"><p class="empty">Chargement…</p></article>
-    </main>
+    <article class="briefing card" id="briefing"><p class="empty">Chargement…</p></article>
     <aside>
-      <section class="ask">
-        <h3>Une question ?</h3>
-        <p>Le bot interroge directement la base de marché : « Quel a été le prix moyen en France en novembre ? », « Pourquoi le TTF baisse ? »</p>
-        <a class="button" id="chat-link" href="#" target="_blank" rel="noopener">Discuter avec le bot →</a>
+      <section class="ask card">
+        <h3>Une question sur le marché ?</h3>
+        <p>L'assistant interroge directement la base de données via un serveur MCP.</p>
+        <div class="suggestions" id="suggestions"></div>
+        <button class="btn" type="button" data-open-chat>Ouvrir l'assistant</button>
       </section>
-      <h2 style="margin-top:28px">Fil d'actualité</h2>
-      <ul class="news" id="news"></ul>
+      <section class="news-card card">
+        <span class="label">Fil d'actualité</span>
+        <ul class="news" id="news"></ul>
+      </section>
     </aside>
   </div>
 
-  <h2 class="section-title">Les marchés en graphiques</h2>
-  <p class="section-sub">Survolez une courbe pour lire les valeurs ; chaque graphique a sa table de données.</p>
+  <div class="section-head">
+    <h2>Les marchés en graphiques</h2>
+    <p>Survolez une courbe pour lire les valeurs. Chaque graphique a sa table de données.</p>
+  </div>
   <div class="charts">
-    <figure class="chart" id="chart-intraday"></figure>
-    <figure class="chart" id="chart-daily"></figure>
-    <figure class="chart" id="chart-gas"></figure>
-    <figure class="chart" id="chart-storage"></figure>
+    <figure class="chart card" id="chart-intraday"></figure>
+    <figure class="chart card" id="chart-daily"></figure>
+    <figure class="chart card" id="chart-gas"></figure>
+    <figure class="chart card" id="chart-storage"></figure>
   </div>
 
   <footer>
     <p><strong>Sources.</strong> Prix day-ahead de l'électricité : Bundesnetzagentur | SMARD.de via Energy-Charts (CC BY 4.0) ou ENTSO-E Transparency Platform.
-      Stockages de gaz : GIE AGSI+. Gaz TTF : Yahoo Finance, contrat TTF coté au NYMEX — <em>donnée indicative, non officielle</em>.
-      Actualités : flux RSS des éditeurs cités, liens vers les articles d'origine.</p>
-    <p>Le texte du point du jour est rédigé par un modèle de langage à partir de chiffres calculés en SQL sur QuestDB. Il ne constitue ni une prévision ni un conseil en investissement.</p>
+      Stockages de gaz : GIE AGSI+. Gaz TTF : Yahoo Finance, contrat TTF coté au NYMEX, <em>donnée indicative et non officielle</em>.
+      Actualités : flux RSS des éditeurs cités, avec liens vers les articles d'origine.</p>
+    <p>Le point du jour et les réponses de l'assistant sont générés par un modèle de langage à partir de chiffres calculés en SQL sur QuestDB. Ils ne constituent ni une prévision ni un conseil en investissement.</p>
   </footer>
+</div>
+
+<div class="drawer" id="drawer" aria-hidden="true">
+  <div class="backdrop" data-close-chat></div>
+  <section class="panel" role="dialog" aria-modal="true" aria-labelledby="chat-title">
+    <header>
+      <h2 id="chat-title">Assistant marché</h2>
+      <span class="badge" id="model-badge">local · MCP</span>
+      <button class="icon-btn" type="button" data-close-chat aria-label="Fermer">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <div class="messages" id="messages" aria-live="polite">
+      <div class="intro" id="intro">
+        <p>Posez une question sur les prix de l'électricité, le gaz, les stockages ou l'actualité. L'assistant consulte la base de données avant de répondre et indique les outils utilisés.</p>
+        <div class="suggestions" id="chat-suggestions"></div>
+      </div>
+    </div>
+    <div class="composer">
+      <form id="chat-form">
+        <textarea id="chat-input" rows="1" placeholder="Votre question…" aria-label="Votre question" maxlength="2000"></textarea>
+        <button class="send" type="submit" aria-label="Envoyer" disabled>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
+      </form>
+      <div class="hint">Entrée pour envoyer · Maj + Entrée pour aller à la ligne</div>
+    </div>
+  </section>
 </div>
 
 <script>
 const ZONE_NAMES = { FR: "France", DE: "Allemagne", EU: "Union européenne" };
 const COLORS = { FR: "var(--fr)", DE: "var(--de)", EU: "var(--eu)", GAS: "var(--gas)" };
+const SUGGESTIONS = [
+  "Quel est le prix de l'électricité demain en France ?",
+  "Pourquoi le prix du gaz a baissé récemment ?",
+  "Où en sont les stockages de gaz par rapport à l'an dernier ?",
+  "Quel a été le jour le plus cher en novembre ?",
+];
 const nf1 = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 const nf0 = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -256,23 +358,24 @@ const getJSON = async (url) => {
 const frDate = (iso, opts = { day: "numeric", month: "short" }) =>
   new Date(iso + "T12:00:00").toLocaleDateString("fr-FR", opts);
 const signed = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + nf1.format(Math.abs(v));
-const arrow = (v) => (v > 0 ? "▲" : v < 0 ? "▼" : "■");
+const arrow = (v) => (v > 0 ? "↑" : v < 0 ? "↓" : "→");
 const safeUrl = (u) => (/^https?:\/\//i.test(u) ? u : "#");
+const openLinksInNewTab = (root) => root.querySelectorAll("a").forEach((a) => { a.target = "_blank"; a.rel = "noopener"; });
 
 /* ---------- Chiffres clés ---------- */
-function tile([label, when], color, value, unit, deltaPct, deltaLabel) {
-  const t = el("div", { class: "tile" });
-  const l = el("div", { class: "label" });
-  if (color) { const k = el("span", { class: "key" }); k.style.background = color; l.append(k); }
-  l.append(document.createTextNode(label));
-  if (when) l.append(el("span", { class: "when" }, when));
+function tile(label, when, color, value, unit, delta) {
+  const t = el("div", { class: "tile card" });
+  const head = el("div", { class: "head" });
+  if (color) { const k = el("span", { class: "key" }); k.style.background = color; head.append(k); }
+  head.append(document.createTextNode(label));
+  if (when) head.append(el("span", { class: "when" }, when));
   const v = el("div", { class: "value" }, value == null ? "—" : value);
   if (value != null) v.append(el("span", { class: "unit" }, unit));
-  t.append(l, v);
-  if (deltaPct != null) {
+  t.append(head, v);
+  if (delta && delta.value != null) {
     const d = el("div", { class: "delta" });
-    d.append(document.createTextNode(arrow(deltaPct) + " "), el("b", {}, signed(deltaPct) + " %"),
-             document.createTextNode(" " + deltaLabel));
+    d.append(document.createTextNode(arrow(delta.value) + " "), el("b", {}, signed(delta.value) + delta.unit),
+             document.createTextNode(" " + delta.label));
     t.append(d);
   }
   return t;
@@ -283,57 +386,60 @@ function renderTiles(s) {
   box.replaceChildren();
   for (const p of s.power) {
     const name = ZONE_NAMES[p.zone] || p.zone;
-    if (p.today) box.append(tile([name, "aujourd'hui"], COLORS[p.zone], nf1.format(p.today.avg), "€/MWh",
-                                 p.change_vs_yesterday_pct, "vs hier"));
-    if (p.tomorrow && p.zone === "FR") box.append(tile([name, "demain"], COLORS[p.zone],
-                                 nf1.format(p.tomorrow.avg), "€/MWh", p.tomorrow_vs_today_pct, "vs aujourd'hui"));
+    if (p.today) box.append(tile(name, "aujourd'hui", COLORS[p.zone], nf1.format(p.today.avg), "€/MWh",
+                                 { value: p.change_vs_yesterday_pct, unit: " %", label: "vs hier" }));
+    if (p.tomorrow && p.zone === "FR") box.append(tile(name, "demain", COLORS[p.zone], nf1.format(p.tomorrow.avg), "€/MWh",
+                                 { value: p.tomorrow_vs_today_pct, unit: " %", label: "vs auj." }));
   }
   if (s.gas && s.gas.last_close != null) {
-    box.append(tile(["Gaz TTF", frDate(s.gas.last_session)], COLORS.GAS, nf1.format(s.gas.last_close), "€/MWh",
-                    s.gas.change_vs_previous_pct, "sur la séance"));
+    box.append(tile("Gaz TTF", frDate(s.gas.last_session), COLORS.GAS, nf1.format(s.gas.last_close), "€/MWh",
+                    { value: s.gas.change_vs_previous_pct, unit: " %", label: "sur la séance" }));
   }
   // Deux stockages suffisent en tête de page : la France et l'agrégat européen.
   for (const st of s.storage.filter((x) => x.country === "FR" || x.country === "EU")) {
-    const t = tile(["Stockages", st.country === "EU" ? "UE" : st.country], null, nf1.format(st.full_pct), "% plein", null);
-    if (st.full_pct_1_year_ago != null) {
-      const diff = st.full_pct - st.full_pct_1_year_ago;
-      const d = el("div", { class: "delta" });
-      d.append(document.createTextNode(arrow(diff) + " "), el("b", {}, signed(diff) + " pt"),
-               document.createTextNode(" vs il y a un an"));
-      t.append(d);
-    }
-    box.append(t);
+    box.append(tile(`Stockages ${st.country === "EU" ? "UE" : st.country}`, frDate(st.gas_day), null,
+                    nf1.format(st.full_pct), "%", { value: st.change_vs_1_year_pt, unit: " pt", label: "sur un an" }));
+  }
+  const fr = s.power.find((p) => p.zone === "FR");
+  if (fr && fr.tomorrow) {
+    document.getElementById("freshness").textContent =
+      `Prix de demain publiés · ${frDate(fr.tomorrow.day, { weekday: "long", day: "numeric", month: "long" })}`;
   }
 }
 
 /* ---------- Point du jour ---------- */
 function renderBriefing(b) {
   const box = document.getElementById("briefing");
+  box.replaceChildren(el("span", { class: "label" }, "Le point du jour"));
   if (!b) {
-    box.replaceChildren(el("p", { class: "empty" }, "Le point du jour n'a pas encore été rédigé."));
-    box.querySelector(".empty").append(document.createTextNode(" Lancez "), el("code", {}, "uv run energy brief"), document.createTextNode("."));
+    const p = el("p", { class: "empty" }, "Le point du jour n'a pas encore été rédigé. Lancez ");
+    p.append(el("code", {}, "uv run energy brief"), document.createTextNode("."));
+    box.append(p);
     return;
   }
   // HTML produit côté serveur par markdown-it, HTML brut désactivé : pas d'injection possible.
-  box.innerHTML = b.html;
-  box.querySelectorAll("a").forEach((a) => { a.target = "_blank"; a.rel = "noopener"; });
-  const h2 = box.querySelector("h2");
+  const body = el("div");
+  body.innerHTML = b.html;
+  openLinksInNewTab(body);
+  box.append(...body.childNodes);
   const created = new Date(b.created_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-  const byline = el("p", { class: "byline" },
-    `Point du ${frDate(b.date, { weekday: "long", day: "numeric", month: "long" })} · rédigé à ${created} par ${b.model}`);
-  (h2 ? h2 : box.firstChild).after(byline);
+  const byline = el("p", { class: "byline" });
+  byline.append(el("span", {}, `${frDate(b.date, { weekday: "long", day: "numeric", month: "long" })} · ${created}`),
+                el("span", { class: "model" }, b.model));
+  const h2 = box.querySelector("h2");
+  (h2 || box.querySelector(".label")).after(byline);
   box.append(el("p", { class: "disclaimer" },
-    "Texte généré par un modèle de langage à partir des chiffres de la base. Les liens de causalité avec l'actualité sont des explications possibles, pas des certitudes."));
+    "Rédigé par un modèle de langage à partir des chiffres de la base. Les liens avec l'actualité sont des explications possibles, pas des certitudes."));
 }
 
 function renderNews(items) {
   const ul = document.getElementById("news");
   ul.replaceChildren();
   if (!items.length) { ul.append(el("li", {}, "Aucune actualité récente.")); return; }
-  for (const n of items.slice(0, 10)) {
+  for (const n of items.slice(0, 8)) {
     const li = el("li");
     li.append(el("a", { href: safeUrl(n.link), target: "_blank", rel: "noopener" }, n.title),
-              el("div", { class: "src" }, `${n.source} · ${frDate(n.published.slice(0, 10))} ${n.published.slice(11)}`));
+              el("div", { class: "src" }, `${n.source} · ${frDate(n.published.slice(0, 10))}, ${n.published.slice(11)}`));
     ul.append(li);
   }
 }
@@ -414,7 +520,7 @@ function lineChart(figure, { title, subtitle, series, xFormat, xLong = xFormat, 
 
   // Survol : réticule vertical qui se cale sur l'abscisse la plus proche + infobulle.
   const cross = svgEl("line", { y1: m.top, y2: H - m.bottom, stroke: "var(--ink-3)", "stroke-width": 1, opacity: 0 });
-  const dots = series.map((s) => svgEl("circle", { r: 4, fill: s.color, stroke: "var(--paper)", "stroke-width": 2, opacity: 0 }));
+  const dots = series.map((s) => svgEl("circle", { r: 4, fill: s.color, stroke: "var(--surface)", "stroke-width": 2, opacity: 0 }));
   const hit = svgEl("rect", { x: m.left, y: m.top, width: W - m.left - m.right, height: H - m.top - m.bottom, fill: "transparent" });
   svg.append(cross, ...dots, hit);
   const tip = el("div", { class: "tooltip", role: "status" });
@@ -470,17 +576,109 @@ function lineChart(figure, { title, subtitle, series, xFormat, xLong = xFormat, 
   figure.append(details);
 }
 
+/* ---------- Assistant (chat) ---------- */
+const drawer = document.getElementById("drawer");
+const messagesBox = document.getElementById("messages");
+const form = document.getElementById("chat-form");
+const input = document.getElementById("chat-input");
+const sendBtn = form.querySelector(".send");
+const history = [];
+let lastTrigger = null, busy = false;
+
+function openChat(trigger) {
+  lastTrigger = trigger || document.activeElement;
+  drawer.classList.add("open");
+  drawer.setAttribute("aria-hidden", "false");
+  setTimeout(() => input.focus(), 50);
+}
+function closeChat() {
+  drawer.classList.remove("open");
+  drawer.setAttribute("aria-hidden", "true");
+  if (lastTrigger) lastTrigger.focus();
+}
+document.querySelectorAll("[data-open-chat]").forEach((b) => b.addEventListener("click", () => openChat(b)));
+document.querySelectorAll("[data-close-chat]").forEach((b) => b.addEventListener("click", closeChat));
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && drawer.classList.contains("open")) closeChat(); });
+
+function fillSuggestions(container, onPick) {
+  for (const q of SUGGESTIONS) {
+    const b = el("button", { class: "chip", type: "button" }, q);
+    b.addEventListener("click", () => onPick(q, b));
+    container.append(b);
+  }
+}
+fillSuggestions(document.getElementById("chat-suggestions"), (q) => ask(q));
+// Lien direct vers l'assistant : /#assistant
+if (location.hash === "#assistant") openChat();
+fillSuggestions(document.getElementById("suggestions"), (q, b) => { openChat(b); ask(q); });
+
+function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 140) + "px"; }
+input.addEventListener("input", () => { autosize(); sendBtn.disabled = busy || !input.value.trim(); });
+input.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); form.requestSubmit(); }
+});
+form.addEventListener("submit", (ev) => { ev.preventDefault(); ask(input.value); });
+
+function addMessage(cls, node) {
+  const intro = document.getElementById("intro");
+  if (intro) intro.remove();
+  const div = el("div", { class: `msg ${cls}` });
+  if (typeof node === "string") div.textContent = node; else div.append(node);
+  messagesBox.append(div);
+  messagesBox.scrollTop = messagesBox.scrollHeight;
+  return div;
+}
+
+async function ask(question) {
+  question = question.trim();
+  if (!question || busy) return;
+  busy = true; sendBtn.disabled = true;
+  input.value = ""; autosize();
+  addMessage("user", question);
+  history.push({ role: "user", content: question });
+
+  const typing = el("span", { class: "typing" });
+  typing.append(el("i"), el("i"), el("i"), document.createTextNode("L'assistant interroge la base…"));
+  const pending = addMessage("bot", typing);
+  try {
+    const r = await fetch("/api/chat", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: history.slice(-12) }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || `Erreur ${r.status}`);
+    // HTML produit côté serveur par markdown-it, HTML brut désactivé.
+    const body = el("div");
+    body.innerHTML = data.html;
+    openLinksInNewTab(body);
+    if (data.tools && data.tools.length) {
+      const tools = el("div", { class: "tools" });
+      for (const name of [...new Set(data.tools.map((t) => t.tool))]) tools.append(el("span", {}, name));
+      body.append(tools);
+    }
+    pending.replaceChildren(body);
+    history.push({ role: "assistant", content: data.answer });
+  } catch (err) {
+    pending.className = "msg error";
+    pending.textContent = "⚠ " + err.message;
+    history.pop();
+  } finally {
+    busy = false; sendBtn.disabled = !input.value.trim();
+    messagesBox.scrollTop = messagesBox.scrollHeight;
+  }
+}
+
 /* ---------- Chargement ---------- */
 async function main() {
-  document.getElementById("edition").textContent =
-    "Édition du " + new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  document.getElementById("today").textContent =
+    new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
   const [config, snapshot, brief, news, intraday, daily, gas, storage] = await Promise.all([
     getJSON("/api/config"), getJSON("/api/snapshot"), getJSON("/api/briefing"), getJSON("/api/news"),
     getJSON("/api/power/intraday"), getJSON("/api/power/daily?days=90"), getJSON("/api/gas?days=90"),
     getJSON("/api/storage?days=90"),
   ]);
-  document.getElementById("chat-link").href = safeUrl(config.chat_url);
+  document.getElementById("model-badge").textContent = `${config.model} · local · MCP`;
   renderTiles(snapshot);
   renderBriefing(brief);
   renderNews(news);
@@ -488,30 +686,31 @@ async function main() {
   const zoneSeries = (data, map) => Object.entries(data).map(([zone, pts]) => ({
     name: ZONE_NAMES[zone] || zone, short: zone, color: COLORS[zone] || "var(--ink-2)", points: pts.map(map),
   }));
+  const longDay = (d) => frDate(d, { weekday: "short", day: "numeric", month: "long" });
 
   lineChart(document.getElementById("chart-intraday"), {
-    title: "Prix day-ahead heure par heure",
-    subtitle: intraday.day ? `Livraison du ${frDate(intraday.day, { weekday: "long", day: "numeric", month: "long" })}, pas de 15 minutes` : "",
+    title: "Prix day-ahead au quart d'heure",
+    subtitle: intraday.day ? `Livraison du ${frDate(intraday.day, { weekday: "long", day: "numeric", month: "long" })}` : "",
     series: zoneSeries(intraday.series, (p) => p),
     xFormat: (t) => t.endsWith(":00") ? t.slice(0, 2) + "h" : t, xLong: (t) => t.replace(":", "h"), unit: "€/MWh",
   });
   lineChart(document.getElementById("chart-daily"), {
     title: "Prix day-ahead moyen par jour",
-    subtitle: "90 derniers jours, moyenne journalière (journées de Paris)",
+    subtitle: "90 derniers jours, journées de Paris",
     series: zoneSeries(daily, (d) => [d.day, d.avg]),
-    xFormat: (d) => frDate(d), xLong: (d) => frDate(d, { weekday: "short", day: "numeric", month: "long" }), unit: "€/MWh",
+    xFormat: (d) => frDate(d), xLong: longDay, unit: "€/MWh",
   });
   lineChart(document.getElementById("chart-gas"), {
     title: "Gaz TTF, prix de clôture",
-    subtitle: "Contrat du mois suivant, en €/MWh — donnée indicative",
+    subtitle: "Contrat du mois suivant, €/MWh · donnée indicative",
     series: [{ name: "TTF", color: COLORS.GAS, points: gas.map((d) => [d.day, d.close]) }],
-    xFormat: (d) => frDate(d), xLong: (d) => frDate(d, { weekday: "short", day: "numeric", month: "long" }), unit: "€/MWh",
+    xFormat: (d) => frDate(d), xLong: longDay, unit: "€/MWh",
   });
   lineChart(document.getElementById("chart-storage"), {
     title: "Remplissage des stockages de gaz",
     subtitle: "Part de la capacité utile remplie, en %",
     series: zoneSeries(Object.fromEntries(Object.entries(storage).filter(([c]) => c === "FR" || c === "EU")), (d) => [d.day, d.full_pct]),
-    xFormat: (d) => frDate(d), xLong: (d) => frDate(d, { weekday: "short", day: "numeric", month: "long" }), unit: "%",
+    xFormat: (d) => frDate(d), xLong: longDay, unit: "%",
   });
 }
 main().catch((err) => {

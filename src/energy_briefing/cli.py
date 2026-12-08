@@ -3,7 +3,7 @@
 ingest   charge les données de marché et les actualités dans QuestDB
 brief    rédige le point du jour avec le modèle de langage
 daily    ingest puis brief (la tâche planifiée chaque matin)
-mcp      lance le serveur MCP (stdio, ou HTTP avec --http pour Open WebUI)
+mcp      lance le serveur MCP (stdio, ou HTTP avec --http pour un client distant)
 web      lance la page web
 """
 
@@ -30,7 +30,7 @@ def main() -> None:
     p.add_argument("--days", type=int, default=10)
 
     p = sub.add_parser("mcp", help="serveur MCP")
-    p.add_argument("--http", action="store_true", help="transport HTTP (Open WebUI)")
+    p.add_argument("--http", action="store_true", help="transport HTTP (client MCP distant)")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8001)
 
@@ -60,3 +60,7 @@ def main() -> None:
         import uvicorn
 
         uvicorn.run("energy_briefing.web.app:app", host=args.host, port=args.port)
+
+
+if __name__ == "__main__":
+    main()

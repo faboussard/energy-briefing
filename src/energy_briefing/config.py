@@ -52,13 +52,10 @@ class Settings:
     # Modèle de langage
     llm_provider: str = field(default_factory=lambda: _env("LLM_PROVIDER", "ollama"))
     ollama_url: str = field(default_factory=lambda: _env("OLLAMA_URL", "http://127.0.0.1:11434"))
-    ollama_model: str = field(default_factory=lambda: _env("OLLAMA_MODEL", "mistral-small3.2"))
+    ollama_model: str = field(default_factory=lambda: _env("OLLAMA_MODEL", "qwen3:8b"))
     anthropic_model: str = field(
         default_factory=lambda: _env("ANTHROPIC_MODEL", "claude-sonnet-5-5")
     )
-
-    # Page web
-    chat_url: str = field(default_factory=lambda: _env("CHAT_URL", "http://127.0.0.1:3000"))
 
 
 settings = Settings()

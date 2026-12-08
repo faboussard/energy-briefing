@@ -1,4 +1,4 @@
-"""Page web : le point du jour, les chiffres clés, les graphiques et le fil d'actualité.
+"""Page web : le point du jour, les chiffres clés, les graphiques, l'actualité et le chat.
 
 Lancer :  uv run energy web   puis ouvrir http://127.0.0.1:8000
 
@@ -7,20 +7,43 @@ le modèle est converti en HTML côté serveur, sans HTML brut autorisé : un mo
 écrirait une balise <script> ne pourrait pas l'injecter dans la page.
 """
 
-from datetime import UTC, date, datetime, timedelta
+from contextlib import asynccontextmanager
+from datetime import UTC, date, timedelta
 from pathlib import Path
+from typing import Literal
 
-from fastapi import FastAPI, Query
+import httpx
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from markdown_it import MarkdownIt
+from pydantic import BaseModel, Field
 
 from energy_briefing import briefing, db, facts
+from energy_briefing.chat import EnergyBot, OllamaUnavailable
 from energy_briefing.config import settings
 
 STATIC = Path(__file__).parent / "static"
 markdown = MarkdownIt("js-default")  # js-default : HTML brut désactivé, liens javascript: refusés
+bot = EnergyBot()
 
-app = FastAPI(title="Le Point Énergie")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await bot.start()  # lance le serveur MCP une fois, au démarrage
+    yield
+    await bot.stop()
+
+
+app = FastAPI(title="Le Point Énergie", lifespan=lifespan)
+
+
+class Message(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=4000)
+
+
+class ChatRequest(BaseModel):
+    messages: list[Message] = Field(min_length=1, max_length=20)
 
 
 @app.get("/")
@@ -30,7 +53,18 @@ def index() -> FileResponse:
 
 @app.get("/api/config")
 def config() -> dict:
-    return {"chat_url": settings.chat_url, "zones": list(settings.power_zones)}
+    return {"model": settings.ollama_model, "zones": list(settings.power_zones)}
+
+
+@app.post("/api/chat")
+async def chat(request: ChatRequest) -> dict:
+    try:
+        result = await bot.ask([m.model_dump() for m in request.messages])
+    except OllamaUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, f"Erreur du modèle : {exc}") from exc
+    return {**result, "html": markdown.render(result["answer"])}
 
 
 @app.get("/api/briefing")
@@ -65,10 +99,9 @@ def power_intraday() -> dict:
     if last is None:
         return {"day": None, "series": {}}
     day = facts.paris_day(last)
-    start = datetime(day.year, day.month, day.day, tzinfo=facts.PARIS).astimezone(UTC)
     rows = db.query(
         "SELECT ts, zone, price_eur_mwh FROM power_prices WHERE ts >= %s AND ts < %s ORDER BY ts",
-        (start.replace(tzinfo=None), (start + timedelta(days=1)).replace(tzinfo=None)),
+        (facts.paris_midnight_utc(day), facts.paris_midnight_utc(day + timedelta(days=1))),
     )
     series: dict[str, list] = {}
     for r in rows:
