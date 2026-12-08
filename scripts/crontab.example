@@ -1,8 +1,8 @@
-# À ajouter avec : crontab -e   (adapter le chemin du dépôt et de uv : which uv)
+# À ajouter avec : crontab -e   (remplacer UTILISATEUR ; chemin de uv : which uv)
 # QuestDB et Ollama doivent tourner (docker compose --profile full up -d).
 
-REPO=/home/emip/Documents/fanny/energy-briefing
-UV=/home/emip/.local/bin/uv
+REPO=/home/UTILISATEUR/energy-briefing
+UV=/home/UTILISATEUR/.local/bin/uv
 
 # 7 h : données de la veille + point du jour (les prix du jour sont connus depuis la veille)
 0 7 * * *    cd $REPO && $UV run energy daily >> $REPO/logs/daily.log 2>&1

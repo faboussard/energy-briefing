@@ -47,14 +47,10 @@ from energy_briefing import db
 db.query("SELECT * FROM power_prices LATEST ON ts PARTITION BY zone")
 ```
 
-## Environnement de la machine de dev
+## Environnement local
 
-- **Ollama installé dans le dossier utilisateur** (`~/.local/ollama`, sans sudo), modèles dans
-  `~/.ollama`. Lancer : `OLLAMA_HOST=127.0.0.1:11434 ~/.local/ollama/bin/ollama serve`.
-  Modèle installé : `qwen3:8b`. GPU : RTX 4090.
-- **Disque presque plein** (environ 3 Go libres sur `/`). Ne pas télécharger de gros modèles ni
-  d'images Docker sans vérifier `df -h /`. Un SSD de 931 Go (`nvme1n1`, exFAT, non monté)
-  existe mais appartient à emip : ne pas y toucher sans accord.
+Notes propres à une machine (GPU, disque, chemins) : `CLAUDE.local.md`, non versionné.
+
 - Ne jamais utiliser `pkill -f` / `pgrep -f` avec un motif présent dans la commande en cours :
   ça tue le shell lui-même. Arrêter un serveur par son port (`ss -ltnp`) ou avec `grep "[e]nergy"`.
 
@@ -100,9 +96,12 @@ db.query("SELECT * FROM power_prices LATEST ON ts PARTITION BY zone")
   via `ingest.Journal.step`.
 - Le TTF (Yahoo) est non officiel et non redistribuable : `PUBLISH_TTF=false` par défaut le retire du site, du point du jour et du SQL de l'assistant. Ne pas le réactiver en production.
 
+- Page web : aucune erreur technique à l'écran. Chaque bloc passe par `section(id, ...)` dans
+  `index.html` et affiche « Données non disponibles pour le moment. » en cas d'échec.
+
 ## Git
 
-Commits **au nom de Fanny, sans signature GPG** (sinon la clé d'emip serait utilisée).
+Commits **au nom de Fanny, sans signature GPG** (la clé GPG de la machine n'est pas la sienne).
 Config locale à refaire après chaque clone :
 
 ```
@@ -112,8 +111,4 @@ git config --local commit.gpgsign false
 ```
 
 Remote via l'alias SSH `fanny` (clé `~/.ssh/github_fanny`) : `git@fanny:faboussard/energy-briefing.git`.
-Garde-fou local `.git/hooks/pre-push` (non versionné, à recopier après un clone) : refuse tout
-push vers une autre adresse et tout commit à l'identité d'emip. Ne jamais pousser en HTTPS
-(les identifiants `gh` pourraient être ceux d'un autre compte).
-- Page web : aucune erreur technique à l'écran. Chaque bloc passe par `section(id, ...)` dans
-  `index.html` et affiche « Données non disponibles pour le moment. » en cas d'échec.
+Ne jamais pousser en HTTPS, toujours par cet alias. Garde-fou local : voir `CLAUDE.local.md`.

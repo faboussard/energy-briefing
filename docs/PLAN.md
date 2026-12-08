@@ -253,6 +253,14 @@ Reste à faire par Fanny : commander le VPS et le domaine, puis suivre `DEPLOYME
   avec une prise wattmètre). Option : réveil programmé du PC pour le seul point du jour, chat
   disponible aux heures où le PC est allumé.
 
+## Prochaines tâches
+
+1. **TTF mensuel de l'Insee** (série 010767333, Licence Ouverte 2.0) : source, ingestion depuis
+   2015, graphique « Gaz TTF, moyenne mensuelle » avec « Source : Insee » et date de mise à
+   jour, chiffre dans le point du jour et l'assistant présenté comme moyenne mensuelle avec son
+   mois. Environ une heure. Validé le 8/12/2026, à faire après la mise en ligne.
+2. Mise en ligne (Fanny) : commande du VPS et du domaine `marche-data.fr`, puis `DEPLOYMENT.md`.
+
 ## À faire plus tard
 
 - Déplacer Ollama sur le **mini PC** de Fanny : consommation bien plus faible, mais sans gros
