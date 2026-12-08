@@ -266,7 +266,7 @@
   <section class="hero">
     <span class="pill"><span class="dot"></span><span id="freshness">Données de marché du jour</span></span>
     <h1>L'électricité et le gaz, résumés chaque matin.</h1>
-    <p>Prix day-ahead, gaz TTF, stockages et actualités, analysés par un modèle open source qui tourne en local et interroge les données en direct.</p>
+    <p>Prix day-ahead de l'électricité, stockages de gaz et actualités, analysés par un modèle open source qui tourne en local et interroge les données en direct.</p>
   </section>
 
   <section class="tiles" id="tiles" aria-label="Chiffres clés"></section>
@@ -310,8 +310,7 @@
 
   <footer>
     <p><strong>Sources.</strong> Prix day-ahead de l'électricité : Bundesnetzagentur | SMARD.de via Energy-Charts (CC BY 4.0) ou ENTSO-E Transparency Platform.
-      Stockages de gaz : GIE AGSI+. Gaz TTF : Yahoo Finance, contrat TTF coté au NYMEX, <em>donnée indicative et non officielle</em>.
-      Actualités : flux RSS gratuits (Connaissance des Énergies, Révolution Énergétique, L'EnerGeek, Clean Energy Wire, Energy Monitor, LNG Prime, OilPrice.com, World Nuclear News, The Guardian), avec liens vers les articles d'origine.</p>
+      Stockages de gaz : GIE AGSI+. Actualités : flux RSS gratuits (Connaissance des Énergies, Révolution Énergétique, L'EnerGeek, Clean Energy Wire, Energy Monitor, LNG Prime, OilPrice.com, World Nuclear News, The Guardian), avec liens vers les articles d'origine.</p>
     <p>Le point du jour et les réponses de l'assistant sont générés par un modèle de langage à partir de chiffres calculés en SQL sur QuestDB. Ils ne constituent ni une prévision ni un conseil en investissement.</p>
   </footer>
 </div>
@@ -349,7 +348,7 @@ const ZONE_NAMES = { FR: "France", DE: "Allemagne", EU: "Union européenne" };
 const COLORS = { FR: "var(--fr)", DE: "var(--de)", EU: "var(--eu)", GAS: "var(--gas)" };
 const SUGGESTIONS = [
   "Quel est le prix de l'électricité demain en France ?",
-  "Pourquoi le prix du gaz a baissé récemment ?",
+  "Quelles sont les dernières actualités sur le gaz ?",
   "Où en sont les stockages de gaz par rapport à l'an dernier ?",
   "Le prix de l'électricité est-il plus haut qu'il y a un an ?",
 ];
@@ -714,7 +713,7 @@ async function ask(question) {
 }
 
 /* ---------- Comparaison sur un an ---------- */
-const COMPARE = [
+let COMPARE = [
   ["power_FR", "Électricité FR", COLORS.FR], ["power_DE", "Électricité DE", COLORS.DE],
   ["ttf", "Gaz TTF", COLORS.GAS], ["storage_FR", "Stockages FR", COLORS.FR], ["storage_EU", "Stockages UE", COLORS.EU],
 ];
@@ -734,7 +733,8 @@ async function showCompare(metric) {
     unit: data.unit,
   });
 }
-function initCompare() {
+function initCompare(allowed) {
+  COMPARE = COMPARE.filter(([m]) => allowed.includes(m));
   const box = document.getElementById("compare-switch");
   for (const [metric, label] of COMPARE) {
     const b = el("button", { type: "button", "data-metric": metric, "aria-pressed": "false" }, label);
@@ -765,7 +765,7 @@ async function main() {
   renderTiles(snapshot);
   renderBriefing(brief);
   renderNews(news);
-  initCompare();
+  initCompare(config.compare_metrics);
 
   const zoneSeries = (data, map) => Object.entries(data).map(([zone, pts]) => ({
     name: ZONE_NAMES[zone] || zone, short: zone, color: COLORS[zone] || "var(--ink-2)", points: pts.map(map),
@@ -784,7 +784,8 @@ async function main() {
     series: zoneSeries(daily, (d) => [d.day, d.avg]),
     xFormat: (d) => frDate(d), xLong: longDay, unit: "€/MWh",
   });
-  draw("chart-gas", {
+  if (!config.publish_ttf) document.getElementById("chart-gas").remove();
+  else draw("chart-gas", {
     title: "Gaz TTF, prix de clôture",
     subtitle: "Contrat du mois suivant, €/MWh · donnée indicative",
     series: [{ name: "TTF", color: COLORS.GAS, points: gas.map((d) => [d.day, d.close]) }],

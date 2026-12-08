@@ -15,6 +15,7 @@ Transports :
 """
 
 import json
+import re
 from datetime import date, timedelta
 
 import psycopg
@@ -23,6 +24,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
 from energy_briefing import briefing, db, facts
+from energy_briefing.config import settings
 
 MAX_ROWS = 200
 
@@ -118,6 +120,9 @@ def describe_table(table: str) -> dict:
     return {"columns": db.query(f"SELECT \"column\", type FROM table_columns('{table}')")}
 
 
+TTF_TABLE = re.compile(r"\bgas_prices\b", re.IGNORECASE)
+
+
 @mcp.tool()
 def run_query(sql: str) -> dict:
     """Exécute une requête SQL QuestDB en lecture seule et renvoie au plus 200 lignes.
@@ -131,6 +136,8 @@ def run_query(sql: str) -> dict:
     statement = sql.strip().rstrip(";").strip()
     if ";" in statement:
         raise ToolError("Une seule requête à la fois.")
+    if not settings.publish_ttf and TTF_TABLE.search(statement):
+        raise ToolError("Les prix du gaz TTF ne sont pas publiés (droits de diffusion).")
     with db.readonly_cursor() as cur:
         try:
             cur.execute(statement)

@@ -4,8 +4,7 @@ Un site qui résume chaque matin les marchés européens de l'électricité et d
 assistant qui répond aux questions en interrogeant les données en direct. Le texte est rédigé
 par un **modèle de langage open source** ; tous les chiffres sont calculés en SQL.
 
-- **Données** : prix day-ahead de l'électricité (France, Allemagne) depuis 2015, gaz TTF depuis
-  2017, remplissage des stockages de gaz (France, Allemagne, UE) depuis 2015, actualités
+- **Données** : prix day-ahead de l'électricité (France, Allemagne) depuis 2015, remplissage des stockages de gaz (France, Allemagne, UE) depuis 2015, actualités
   énergie françaises et internationales.
 - **Stockage** : [QuestDB](https://questdb.io), base de données de séries temporelles.
 - **Assistant** : un serveur [MCP](https://modelcontextprotocol.io) en lecture seule sur
@@ -105,7 +104,7 @@ Le serveur MCP se branche aussi sur Claude Code :
 | Prix day-ahead FR, DE | [Energy-Charts](https://api.energy-charts.info) (Fraunhofer ISE) | 2015 → | horaire jusqu'au 30/09/2025, puis 15 min | CC BY 4.0 (Bundesnetzagentur / SMARD.de) |
 | Prix day-ahead (alternative) | [ENTSO-E Transparency Platform](https://transparency.entsoe.eu) | 2015 → | idem | données publiques (règlement UE 543/2013), prioritaire si `ENTSOE_TOKEN` est défini |
 | Stockages de gaz | [GIE AGSI+](https://agsi.gie.eu) | 2011 → (chargé depuis 2015) | journalière | gratuit avec clé, citer la source |
-| Gaz TTF | Yahoo Finance (`TTF=F`, contrat coté au NYMEX) | 10/2017 → | clôture quotidienne | **non officiel, redistribution interdite** : à remplacer avant publication (voir [docs/PLAN.md](docs/PLAN.md)) |
+| Gaz TTF | Yahoo Finance (`TTF=F`, contrat coté au NYMEX) | 10/2017 → | clôture quotidienne | **non officiel, redistribution interdite** : collecté pour l'usage local, jamais publié (`PUBLISH_TTF=false` par défaut) |
 | Actualités | Connaissance des Énergies, Révolution Énergétique, L'EnerGeek, Clean Energy Wire, Energy Monitor, LNG Prime, OilPrice.com, World Nuclear News, The Guardian | flux du moment | — | titre, chapô et lien seulement |
 
 Le prix du gaz français (PEG, EEX) n'a pas de source gratuite : il n'est pas suivi.
@@ -182,7 +181,8 @@ d'environnement.
 - Le point du jour décrit et explique ; il ne prévoit pas. Avec un modèle 8B, les explications
   causales restent fragiles (attribution d'un mouvement de prix à une actualité sans rapport) :
   un modèle plus gros (Mistral Small 24B, par exemple) est recommandé pour la mise en ligne.
-- Le TTF vient d'une source non officielle et ne doit pas être publié tel quel.
+- Pas de prix du gaz publié : le TTF Yahoo n'est pas redistribuable et la licence de la série
+  de la Banque mondiale n'est pas confirmée. Les stockages de gaz, eux, sont publiés.
 - Pas encore de limitation de débit sur le chat : à ajouter avant toute mise en ligne.
 
 La suite (mise en ligne sur OVH, nouvelles sources, périodes au choix sur les graphiques,

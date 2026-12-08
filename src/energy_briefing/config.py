@@ -49,6 +49,10 @@ class Settings:
         default_factory=lambda: tuple(_env("STORAGE_COUNTRIES", "FR,DE,EU").split(","))
     )
 
+    # Le TTF de Yahoo Finance n'est pas redistribuable : il est collecté pour un usage local,
+    # mais n'est publié (site, point du jour, assistant) que si PUBLISH_TTF=true.
+    publish_ttf: bool = field(default_factory=lambda: _env("PUBLISH_TTF", "false") == "true")
+
     # Modèle de langage : n'importe quelle API compatible OpenAI.
     # En local : Ollama (http://127.0.0.1:11434/v1). En ligne : OVHcloud AI Endpoints
     # (https://oai.endpoints.kepler.ai.cloud.ovh.net/v1), Mistral, etc.

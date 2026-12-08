@@ -79,7 +79,7 @@ db.query("SELECT * FROM power_prices LATEST ON ts PARTITION BY zone")
 - QuestDB n'accepte pas de paramètre lié dans `table_columns(...)` : liste blanche puis littéral.
 - Pas de `DELETE` dans QuestDB : pour vider une table de travail, `DROP TABLE` puis
   `db.create_schema()`.
-- Le TTF (Yahoo) est non officiel et non redistribuable : ne pas le publier sur un site public.
+- Le TTF (Yahoo) est non officiel et non redistribuable : `PUBLISH_TTF=false` par défaut le retire du site, du point du jour et du SQL de l'assistant. Ne pas le réactiver en production.
 
 ## Git
 

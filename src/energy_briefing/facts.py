@@ -262,7 +262,7 @@ def snapshot(today: date | None = None) -> dict:
     return {
         "date": today.isoformat(),
         "power": [power_facts(zone, today) for zone in settings.power_zones],
-        "gas": gas_facts(),
+        "gas": gas_facts() if settings.publish_ttf else {},
         "storage": storage_facts(),
         "news": recent_news(),
     }
@@ -275,6 +275,10 @@ COMPARE_METRICS = {
     "storage_FR": ("Stockages de gaz France", "%"),
     "storage_EU": ("Stockages de gaz UE", "%"),
 }
+
+
+def published_metrics() -> list[str]:
+    return [m for m in COMPARE_METRICS if m != "ttf" or settings.publish_ttf]
 
 
 def _rolling(points: list[tuple[str, float]], window: int) -> list[tuple[str, float]]:

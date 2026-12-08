@@ -27,7 +27,7 @@ passer à la suivante.
 
 | # | Problème | Gravité | Phase |
 | --- | --- | --- | --- |
-| 1 | Le TTF Yahoo est affiché sur le site alors que sa redistribution n'est pas autorisée | bloquant pour la mise en ligne | 4 |
+| 1 | Le TTF Yahoo est affiché sur le site alors que sa redistribution n'est pas autorisée | **corrigé** (`PUBLISH_TTF`) | — |
 | 2 | Chat public sans limitation de débit, quota, ni plafond de taille global | bloquant | 7 |
 | 3 | L'outil `run_query` laisse le modèle exécuter du SQL libre (lecture seule, mais une requête lourde peut saturer QuestDB) ; pas de timeout de requête | bloquant | 2 et 7 |
 | 4 | Les résumés d'actualités (contenu externe) arrivent dans le prompt sans être délimités comme données non fiables | important | 5 et 7 |
@@ -103,9 +103,8 @@ source pendant cette phase ; ce tableau est une hypothèse de travail, pas une c
 | 3 | Eurostat, ACER | statistiques et rapports (mensuels, annuels) | réutilisation autorisée avec attribution, à confirmer |
 | — | Prix du carbone (EUA), PEG | — | pas de source gratuite connue, ne pas inventer |
 
-**Décision TTF** : retirer le TTF Yahoo du site public. Le remplacer par la série mensuelle
-de la Banque mondiale, si sa licence est confirmée, et garder le Yahoo quotidien uniquement en
-usage local et privé.
+**Décision TTF** (prise, voir plus bas) : TTF Yahoo retiré du site public ; série de la Banque
+mondiale publiée seulement après confirmation de sa licence.
 
 **Actualités** : ajouter les flux institutionnels qui existent réellement (à tester un par un :
 IEA, EIA, Commission européenne, ACER, ENTSO-E, ENTSOG, GIE, IRENA, OPEC, RTE, CRE) et les médias
@@ -173,13 +172,40 @@ alerte (mail ou ntfy) si le point du jour échoue ou si le disque dépasse 80 %.
   n'est accessible au modèle (tout est déjà en lecture seule).
 - Cache des réponses aux questions fréquentes (en mémoire, sans Redis).
 
-## Décisions à prendre avec Fanny
+## Décisions prises (8 décembre 2026)
 
-1. **Nom de domaine** souhaité ?
-2. **Modèle en production** : OVHcloud AI Endpoints (simple, payé au token) ou Ollama sur ce PC
-   relié au VPS (gratuit, mais le PC doit rester allumé) ?
-3. **TTF** : d'accord pour le retirer du site public et passer à la série mensuelle de la
-   Banque mondiale ?
-4. **Budget mensuel** maximal, qui fixe les quotas du chat.
-5. **Ordre** : suivre les phases 2 → 7 telles quelles, ou mettre le site en ligne plus tôt (phase
-   6 juste après la phase 2) et enrichir ensuite ?
+| Sujet | Décision |
+| --- | --- |
+| Nom de domaine | `energy-briefing.fr` (libre d'après le DNS, à confirmer à la commande chez OVH). Sans domaine, le VPS a un nom en `vps.ovh.net` utilisable avec HTTPS. |
+| Modèle en production | **Ollama sur le PC de Fanny** (RTX 4090), relié au VPS. Aucun coût d'API. |
+| Budget | 0 € en plus de l'abonnement OVH (VPS + domaine). Aucun service payant au token. |
+| TTF Yahoo | **Retiré du site public** (`PUBLISH_TTF=false` par défaut), conservé pour l'usage local. |
+| TTF Banque mondiale | **Non publié pour l'instant** : la série mensuelle « Natural gas, Europe » est bien le TTF depuis avril 2015, mais sa source est Bloomberg et aucune page ne confirme explicitement la licence CC BY 4.0 pour ce fichier (seulement la licence par défaut des jeux de données de la Banque mondiale). À débloquer par une confirmation écrite de la Banque mondiale. |
+
+### Conséquences sur la phase 6 (profil « GPU distant »)
+
+- Le VPS héberge le site, QuestDB et les tâches planifiées. Le PC n'héberge que le modèle.
+- Lien chiffré **WireGuard** (open source, gratuit) : le PC ouvre la connexion vers le VPS,
+  donc aucun port à ouvrir sur la box. Ollama n'écoute que sur l'adresse WireGuard du PC.
+- PC éteint ou en veille : le site, les graphiques et le dernier point du jour restent
+  disponibles ; l'assistant affiche « momentanément indisponible » ; le point du jour du
+  lendemain est rédigé dès que le PC revient (relance automatique).
+- Coût caché : l'électricité du PC allumé en continu. Ordre de grandeur pour 80 W en
+  moyenne : environ 58 kWh par mois, soit une dizaine d'euros au tarif réglementé (à mesurer
+  avec une prise wattmètre). Option : réveil programmé du PC pour le seul point du jour, chat
+  disponible aux heures où le PC est allumé.
+
+## À faire plus tard
+
+- Déplacer Ollama sur le **mini PC** de Fanny : consommation bien plus faible, mais sans gros
+  GPU, il faudra un modèle plus petit (ou plus lent). Le profil « GPU distant » s'applique tel
+  quel, seule l'adresse WireGuard change.
+- Demander à la Banque mondiale la confirmation de licence du Pink Sheet (gaz Europe, Henry
+  Hub, Brent mensuels).
+- Évaluer un modèle plus gros sur la 4090 quand le disque le permettra (Mistral Small 3.2,
+  15 Go) : meilleure rédaction, toujours à 0 €.
+
+## Décision restante
+
+- **Ordre des phases** : suivre 2 → 7 tel quel, ou mettre en ligne juste après la phase 2
+  (fiabilisation) et enrichir ensuite ? Recommandation : mise en ligne après la phase 2.

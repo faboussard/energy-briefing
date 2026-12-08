@@ -55,7 +55,13 @@ def index() -> FileResponse:
 @app.get("/api/config")
 def config() -> dict:
     local = "127.0.0.1" in settings.llm_base_url or "localhost" in settings.llm_base_url
-    return {"model": settings.llm_model, "local": local, "zones": list(settings.power_zones)}
+    return {
+        "model": settings.llm_model,
+        "local": local,
+        "zones": list(settings.power_zones),
+        "publish_ttf": settings.publish_ttf,
+        "compare_metrics": facts.published_metrics(),
+    }
 
 
 @app.post("/api/chat")
@@ -117,11 +123,15 @@ def compare(
     metric: Literal["power_FR", "power_DE", "ttf", "storage_FR", "storage_EU"] = "power_FR",
     days: int = Query(365, ge=30, le=730),
 ) -> dict:
+    if metric not in facts.published_metrics():
+        raise HTTPException(404, "Indicateur non publié.")
     return facts.compare_year(metric, days)
 
 
 @app.get("/api/gas")
 def gas(days: int = Query(90, ge=7, le=365)) -> list[dict]:
+    if not settings.publish_ttf:
+        return []  # source non redistribuable : rien n'est envoyé au navigateur
     rows = db.query(
         "SELECT ts, close FROM gas_prices WHERE contract = 'TTF front-month' "
         "AND ts >= dateadd('d', %s, now()) ORDER BY ts",
