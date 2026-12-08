@@ -4,18 +4,24 @@ Contexte pour Claude Code sur ce dépôt.
 
 ## Le projet
 
-Bot du marché de l'énergie : ingestion quotidienne (prix électricité, TTF, stockages gaz,
-actualités) → QuestDB → point du jour rédigé par un modèle local (Ollama) → serveur MCP
-en lecture seule (Open WebUI, Claude Code) + page web éditoriale. Destiné à être montré sur
-LinkedIn. Voir `README.md`.
+Site « Point Énergie » : ingestion quotidienne et historique (prix day-ahead électricité FR/DE,
+TTF, stockages gaz, actualités) → QuestDB → point du jour rédigé par un modèle open source →
+site FastAPI avec graphiques et assistant (client MCP + modèle, serveur MCP en lecture seule).
+Destiné à être montré sur LinkedIn puis mis en ligne sur un VPS OVH.
+
+- `README.md` : architecture, rôle des fichiers, sources, choix techniques sur les données.
+- `docs/PLAN.md` : audit et plan d'implémentation vers la plateforme publique (cahier des
+  charges de Fanny en 7 phases). À suivre phase par phase, en validant avec elle.
 
 Dépôt GitHub prévu : `faboussard/energy-briefing` (compte de Fanny), branche `main`.
+Pas encore poussé.
 
 ## Comment travailler avec l'utilisatrice / l'utilisateur
 
 - Répondre **en français**, avec des explications pédagogiques.
 - Quand on demande « dis-moi pour que je le fasse », donner les commandes sans les exécuter.
 - Expliquer le *pourquoi* des choix (données, SQL QuestDB, sécurité MCP).
+- Ne rien acheter, publier ou pousser sans accord explicite.
 
 ## Commandes
 
@@ -23,11 +29,12 @@ Dépôt GitHub prévu : `faboussard/energy-briefing` (compte de Fanny), branche 
 | --- | --- |
 | Installer | `uv sync` |
 | QuestDB seul | `docker compose up -d` |
-| Tout (Ollama, MCP, web, Open WebUI) | `docker compose --profile full up -d --build` |
-| Charger les données | `uv run energy ingest --days 90` |
-| Rédiger le point du jour | `uv run energy brief` (`--dry-run` : prompt seul) |
-| Serveur MCP | `uv run energy mcp` (stdio) / `--http` (port 8001) |
-| Page web | `uv run energy web` → http://127.0.0.1:8000 |
+| Tout en conteneurs (Ollama, MCP, web) | `docker compose --profile full up -d --build` |
+| Données récentes | `uv run energy ingest --days 10` |
+| Historique complet | `uv run energy backfill` (5 min, depuis 2015) |
+| Point du jour | `uv run energy brief` (`--dry-run` : prompt seul) |
+| Site + assistant | `uv run energy web` → http://127.0.0.1:8000 (`/#assistant` ouvre le chat) |
+| Serveur MCP seul | `uv run energy mcp` (stdio) / `--http` (port 8001) |
 | Tests / lint | `uv run pytest` / `uv run ruff check .` |
 
 Requêtes manuelles : console QuestDB sur http://127.0.0.1:9000, ou en Python :
@@ -38,17 +45,41 @@ from energy_briefing import db
 db.query("SELECT * FROM power_prices LATEST ON ts PARTITION BY zone")
 ```
 
+## Environnement de la machine de dev
+
+- **Ollama installé dans le dossier utilisateur** (`~/.local/ollama`, sans sudo), modèles dans
+  `~/.ollama`. Lancer : `OLLAMA_HOST=127.0.0.1:11434 ~/.local/ollama/bin/ollama serve`.
+  Modèle installé : `qwen3:8b`. GPU : RTX 4090.
+- **Disque presque plein** (environ 3 Go libres sur `/`). Ne pas télécharger de gros modèles ni
+  d'images Docker sans vérifier `df -h /`. Un SSD de 931 Go (`nvme1n1`, exFAT, non monté)
+  existe mais appartient à emip : ne pas y toucher sans accord.
+- Ne jamais utiliser `pkill -f` / `pgrep -f` avec un motif présent dans la commande en cours :
+  ça tue le shell lui-même. Arrêter un serveur par son port (`ss -ltnp`) ou avec `grep "[e]nergy"`.
+
 ## Points d'attention
 
-- Clés API dans `.env` (ignoré par git) : `AGSI_API_KEY`, `ENTSOE_TOKEN`. Ne jamais les committer.
-- Sans `ENTSOE_TOKEN`, l'électricité vient d'Energy-Charts. Avec, d'ENTSO-E (parseur XML
-  maison, courbes A03 : point absent = prix précédent répété).
-- Le TTF (Yahoo) est non officiel : toujours le présenter comme indicatif.
-- Journées de marché = journées de Paris (`ALIGN TO CALENDAR TIME ZONE 'Europe/Paris'`),
-  horodatages stockés en UTC.
+- Clés dans `.env` (ignoré par git) : `AGSI_API_KEY`, `ENTSOE_TOKEN`, `LLM_API_KEY`. Ne jamais
+  les committer ni les envoyer au navigateur.
+- Modèle : API compatible OpenAI (`LLM_BASE_URL`, `LLM_MODEL`). Local = Ollama `/v1`.
+  En ligne = OVHcloud AI Endpoints (`https://oai.endpoints.kepler.ai.cloud.ovh.net/v1`,
+  Mistral-Small-3.2-24B testé : appels d'outils OK ; l'accès anonyme est limité à quelques
+  requêtes par minute, une clé est nécessaire en production).
+- `LLM_REASONING_CHAT=none` coupe le raisonnement de Qwen3 (1,5 s au lieu de 5,5 s). À vider
+  pour un modèle qui ne connaît pas `reasoning_effort`.
+- **Le modèle ne calcule jamais** : tout écart, moyenne ou cumul est calculé dans `facts.py` et
+  transmis tout prêt. Si une réponse de l'assistant contient un chiffre faux, ajouter le calcul
+  dans l'outil MCP plutôt que corriger le prompt.
+- Sans `ENTSOE_TOKEN`, l'électricité vient d'Energy-Charts (CC BY 4.0). Energy-Charts limite le
+  nombre de requêtes : charger par année, pas par mois.
+- Prix horaires jusqu'au 30/09/2025, puis au quart d'heure : ne pas supposer 4 créneaux par
+  heure (voir `facts._slot_hours`).
+- Zone allemande : DE-AT-LU jusqu'au 30/09/2018, DE-LU ensuite (`energy_charts.bidding_zone`).
+- Journées de marché = journées de Paris ; horodatages stockés en UTC naïf. Utiliser
+  `facts.paris_midnight_utc(day)` pour les bornes.
 - QuestDB n'accepte pas de paramètre lié dans `table_columns(...)` : liste blanche puis littéral.
-- Le serveur MCP lit avec l'utilisateur `reader` (lecture seule, imposé par QuestDB).
-- Disque presque plein sur la machine de dev : Ollama + Open WebUI + modèle ≈ 20-25 Go.
+- Pas de `DELETE` dans QuestDB : pour vider une table de travail, `DROP TABLE` puis
+  `db.create_schema()`.
+- Le TTF (Yahoo) est non officiel et non redistribuable : ne pas le publier sur un site public.
 
 ## Git
 

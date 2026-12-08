@@ -1,0 +1,185 @@
+# Plan d'implémentation : vers une plateforme publique
+
+Ce plan part du cahier des charges « Évolution vers une plateforme publique de suivi des marchés
+énergétiques » et de l'état réel du dépôt au 8 décembre 2026. Il suit les 7 phases demandées.
+Chaque phase se termine par des tests verts, un commit et une validation avec Fanny avant de
+passer à la suivante.
+
+## Phase 1 : audit du dépôt
+
+### Ce qui existe et fonctionne (à conserver)
+
+| Brique | État | Vérifié par |
+| --- | --- | --- |
+| QuestDB 10.2 en Docker, volume persistant, ports liés à 127.0.0.1 | OK | `docker compose ps` |
+| Tables partitionnées (MONTH ou YEAR), WAL, `DEDUP UPSERT KEYS` | OK | ingestion rejouée sans doublon |
+| Écriture ILP/HTTP, lecture psycopg avec l'utilisateur `reader` | OK | `DROP TABLE` refusé (test manuel) |
+| Sources : Energy-Charts, ENTSO-E (parseur prêt, pas de jeton), AGSI+, Yahoo TTF, 9 flux RSS | OK | 9 tests de parseurs |
+| Historique : électricité FR/DE depuis 2015, TTF depuis 2017, stockages depuis 2015 | OK | moyennes 2020 et 2024 recoupées avec les bilans publiés |
+| Granularité native (horaire puis 15 min), journées de Paris, changements d'heure | OK | test `_slot_hours`, journée du 30/03/2025 |
+| Faits calculés en SQL/Python, jamais par le modèle | OK | 6 questions de test de l'assistant |
+| Point du jour stocké avec ses faits sources (colonne `facts`) | OK | table `briefings` |
+| Serveur MCP (stdio et HTTP), 7 outils, protection DNS rebinding | OK | client MCP réel, Host inconnu → 421 |
+| Assistant intégré au site (client MCP + boucle d'outils), API compatible OpenAI | OK | test Playwright dans Chrome |
+| Site : chiffres clés, point du jour, actualités, 5 graphiques SVG dont N-1 | OK | captures desktop et mobile |
+
+### Problèmes identifiés
+
+| # | Problème | Gravité | Phase |
+| --- | --- | --- | --- |
+| 1 | Le TTF Yahoo est affiché sur le site alors que sa redistribution n'est pas autorisée | bloquant pour la mise en ligne | 4 |
+| 2 | Chat public sans limitation de débit, quota, ni plafond de taille global | bloquant | 7 |
+| 3 | L'outil `run_query` laisse le modèle exécuter du SQL libre (lecture seule, mais une requête lourde peut saturer QuestDB) ; pas de timeout de requête | bloquant | 2 et 7 |
+| 4 | Les résumés d'actualités (contenu externe) arrivent dans le prompt sans être délimités comme données non fiables | important | 5 et 7 |
+| 5 | Mots de passe QuestDB par défaut (`admin/quest`, `reader/reader`) | bloquant en production | 6 |
+| 6 | Pas de migrations de schéma : `CREATE TABLE IF NOT EXISTS` ne fait pas évoluer une table existante (la colonne `news.lang` a demandé un `DROP TABLE`) | important | 2 |
+| 7 | Pas de journal des exécutions d'ingestion, ni d'indicateur de fraîcheur, ni de suivi des jours manquants | important | 2 |
+| 8 | `ingest.run` utilise `date.today()` (fuseau de la machine) au lieu de la date de Paris | mineur | 2 |
+| 9 | Le backfill est idempotent mais ni reprenable finement (`--resume`), ni filtrable par source, et sans commande `status` | moyen | 3 |
+| 10 | Les API du site plafonnent à 365 jours ; pas de choix de période ni d'agrégation | moyen | 5 |
+| 11 | Qualité éditoriale insuffisante avec Qwen3 8B : causalités inventées ou inversées malgré les consignes | important | 5 |
+| 12 | Tests limités aux parseurs : aucun test d'API, d'intégration QuestDB, de permissions ni de reprise | important | 2 |
+| 13 | Pas de health checks Docker, de logs structurés, de sauvegardes ni d'alerte | bloquant en production | 6 |
+| 14 | Trous de données de la source (ex. Energy-Charts n'a pas le 21/11/2026) : à combler par ENTSO-E | moyen | 3 |
+| 15 | `index.html` fait environ 900 lignes (HTML, CSS, JS) : à découper avant d'ajouter beaucoup de graphiques | mineur | 5 |
+
+## Phase 2 : fiabiliser QuestDB, l'ingestion et les tests
+
+1. **Migrations de schéma** : liste ordonnée de migrations SQL (`ALTER TABLE ... ADD COLUMN`,
+   nouvelles tables) et table `schema_migrations` qui mémorise celles déjà appliquées. Remplace
+   le `CREATE TABLE IF NOT EXISTS` seul.
+2. **Journal d'ingestion** : table `ingest_runs` (source, période demandée, lignes écrites,
+   durée, statut, message d'erreur). Base des commandes `status` et `--resume` et de
+   l'indicateur de fraîcheur du site.
+3. **Retry commun** avec backoff exponentiel pour toutes les sources (aujourd'hui seulement
+   Energy-Charts et AGSI).
+4. **Timeout des requêtes SQL** côté QuestDB (`query.timeout`) et côté psycopg.
+5. **Date de Paris partout** (`paris_today()`), y compris dans l'ingestion.
+6. **Tests d'intégration** avec un QuestDB jetable (conteneur lancé par les tests) :
+   idempotence (deux ingestions = mêmes lignes), corrections historiques (une valeur modifiée
+   écrase l'ancienne), permissions (`INSERT`, `UPDATE`, `ALTER`, `DROP`, `TRUNCATE` refusés pour
+   `reader` ; QuestDB n'a pas de `DELETE`, à vérifier aussi), endpoints FastAPI, faits
+   transmis au modèle.
+
+Livrable : `uv run pytest` couvre parseurs, faits, API et permissions.
+
+## Phase 3 : import historique et comparaisons
+
+1. CLI demandée :
+   `energy ingest --days 90`, `energy ingest --from 2015-01-01 [--to 2023-12-31]`,
+   `energy backfill [--source entsoe] [--resume]`, `energy status`.
+2. **Reprise** : le backfill note chaque tranche terminée dans `ingest_runs` ; `--resume`
+   repart de la première tranche absente ou en échec.
+3. **Détection des trous** : comparaison du nombre de créneaux attendu par journée (23/24/25
+   ou 92/96/100 selon la date et le changement d'heure) avec le nombre reçu. Résultat dans
+   `energy status` et dans les résumés transmis au modèle.
+4. **ENTSO-E en complément** dès réception du jeton : combler les jours absents d'Energy-Charts.
+5. Comparaisons : N-1 (fait), **moyenne des 5 dernières années** pour les stockages,
+   **spread France-Allemagne**.
+
+## Phase 4 : nouvelles sources de données et d'actualités
+
+Avant toute intégration, chaque source est ajoutée au **registre des sources**
+(`docs/SOURCES.md`, plus un module `sources/registry.py` lu par le site pour afficher
+attributions et dates de mise à jour). Pour chacune : URL et endpoints, authentification,
+limites de requêtes, profondeur historique, granularité, fréquence, licence, droit de
+republication, attribution, restrictions éventuelles d'usage par une IA. Le registre distingue
+**gratuité d'accès** et **autorisation de republier**.
+
+Ordre proposé, du plus utile au moins prioritaire. Les licences sont **à vérifier** source par
+source pendant cette phase ; ce tableau est une hypothèse de travail, pas une conclusion.
+
+| Priorité | Source | Données | Point à vérifier |
+| --- | --- | --- | --- |
+| 1 | ENTSO-E | prix des autres zones (BE, ES, IT, NL…), consommation, production par filière, flux | conditions de réutilisation, jeton |
+| 1 | Energy-Charts | production par filière FR/DE, prix d'autres zones | CC BY 4.0 à confirmer par jeu de données |
+| 1 | RTE éCO2mix / ODRE | consommation, production, échanges, intensité carbone (France) | licence ouverte Etalab |
+| 1 | Banque mondiale Pink Sheet | **gaz Europe (TTF), Henry Hub, Brent**, mensuels | CC BY 4.0 : alternative autorisée au TTF Yahoo, en mensuel |
+| 1 | EIA Open Data | Henry Hub, Brent et WTI quotidiens | domaine public américain, clé gratuite |
+| 2 | GIE ALSI | terminaux GNL (stocks, émissions) | même cadre qu'AGSI+ |
+| 2 | ENTSOG | flux gaziers européens | conditions de réutilisation |
+| 2 | Open-Meteo | températures observées et prévues | CC BY 4.0 ; gratuit pour un usage non commercial uniquement |
+| 3 | Ember | mix électrique, prix du carbone éventuel | CC BY 4.0 à confirmer |
+| 3 | Eurostat, ACER | statistiques et rapports (mensuels, annuels) | réutilisation autorisée avec attribution, à confirmer |
+| — | Prix du carbone (EUA), PEG | — | pas de source gratuite connue, ne pas inventer |
+
+**Décision TTF** : retirer le TTF Yahoo du site public. Le remplacer par la série mensuelle
+de la Banque mondiale, si sa licence est confirmée, et garder le Yahoo quotidien uniquement en
+usage local et privé.
+
+**Actualités** : ajouter les flux institutionnels qui existent réellement (à tester un par un :
+IEA, EIA, Commission européenne, ACER, ENTSO-E, ENTSOG, GIE, IRENA, OPEC, RTE, CRE) et les médias
+spécialisés gratuits (Renewables Now, Offshore Energy…). PV Magazine et Carbon Brief refusent
+aujourd'hui les requêtes automatiques (403) : on ne contourne pas. Puis :
+- déduplication des articles qui traitent du même événement (similarité des titres) ;
+- classement par thème (électricité, gaz, nucléaire, renouvelables, pétrole, réglementation,
+  géopolitique, infrastructures, climat, carbone), d'abord par mots-clés, éventuellement par le
+  modèle ensuite.
+
+## Phase 5 : site et rédaction
+
+1. **Graphiques** : période au choix (24 h, 7 j, 30 j, 3 mois, 6 mois, 1 an, 3 ans, 5 ans,
+   tout), agrégation (jour, semaine, mois, année), choix des pays, moyenne mobile. Agrégations
+   faites dans QuestDB (`SAMPLE BY`) pour ne transférer que les points affichés. Le rendu SVG
+   actuel suffit pour des courbes. Passer à Apache ECharts seulement si on ajoute des nuages de
+   points (corrélations prix / renouvelables / consommation).
+2. **Fraîcheur** : date de dernière mise à jour et source sous chaque graphique, avertissement
+   quand une donnée est en retard, jours manquants visibles.
+3. **Archive** des points du jour (une page par date).
+4. **Rédaction** : faits structurés en quatre blocs, faits observés, hypothèses explicatives
+   (seulement à partir d'articles identifiés, même produit et même sens), informations
+   manquantes, anticipations citées. Chaque chiffre porte sa source et sa période. Distinction
+   explicite entre jour de publication et jour de livraison.
+5. **Modèle** : évaluer Mistral Small 3.2 (24B) et gpt-oss-120b sur OVHcloud AI Endpoints avec
+   une clé (l'accès anonyme est épuisé en quelques requêtes), sur une grille fixe de 10
+   questions et 5 points du jour. Retenir le meilleur rapport qualité / coût.
+
+## Phase 6 : mise en ligne sur un VPS OVH
+
+**Architecture cible** : un VPS sans GPU avec Docker Compose (Caddy pour le HTTPS automatique,
+FastAPI, QuestDB, tâches planifiées). Le serveur MCP reste un sous-processus du site (aucun
+port). QuestDB n'est joignable que sur le réseau Docker interne.
+
+**Profils** : `dev` (actuel), `prod-cpu` (VPS + modèle hébergé), `prod-gpu-distant` (VPS +
+Ollama sur une machine GPU reliée par WireGuard ou Tailscale), avec un fournisseur externe
+optionnel. Si le modèle ne répond pas, le site et les données restent servis et le dernier
+point du jour reste affiché.
+
+**Coût estimé** (à confirmer au moment de la commande) :
+
+| Poste | Estimation |
+| --- | --- |
+| VPS OVH, 2 vCores, 4 à 8 Go de RAM | environ 4 à 10 € HT/mois selon la gamme |
+| Nom de domaine | environ 10 €/an |
+| Modèle hébergé (OVHcloud AI Endpoints, paiement au token) | quelques euros par mois avec quotas ; le point du jour seul coûte quelques centimes par mois |
+| Sauvegardes (Object Storage) | moins de 1 €/mois pour ce volume (environ 50 Mo de données utiles) |
+
+Pas de GPU cloud permanent : un seul article par jour ne le justifie pas.
+
+**Exploitation** : health checks Docker, `restart: unless-stopped`, logs JSON, sauvegarde
+quotidienne de QuestDB vers un Object Storage hors du VPS, procédure de restauration testée,
+alerte (mail ou ntfy) si le point du jour échoue ou si le disque dépasse 80 %. Livrable :
+`DEPLOYMENT.md`, avec DNS, HTTPS, secrets, mise à jour et restauration.
+
+## Phase 7 : assistant public
+
+- Limitation par IP (par exemple 10 questions par heure) et quota global journalier, avec un
+  message clair quand il est atteint.
+- Taille maximale des questions (déjà 4 000 caractères) et de l'historique (déjà 20 messages).
+- Timeout global par question et un seul appel au modèle à la fois par visiteur.
+- Retirer `run_query` (SQL libre) en mode public : uniquement des outils métier paramétrés et
+  validés. Le SQL libre reste disponible en local et dans Claude Code.
+- Contenu externe délimité comme donnée non fiable dans le prompt ; aucun outil privilégié
+  n'est accessible au modèle (tout est déjà en lecture seule).
+- Cache des réponses aux questions fréquentes (en mémoire, sans Redis).
+
+## Décisions à prendre avec Fanny
+
+1. **Nom de domaine** souhaité ?
+2. **Modèle en production** : OVHcloud AI Endpoints (simple, payé au token) ou Ollama sur ce PC
+   relié au VPS (gratuit, mais le PC doit rester allumé) ?
+3. **TTF** : d'accord pour le retirer du site public et passer à la série mensuelle de la
+   Banque mondiale ?
+4. **Budget mensuel** maximal, qui fixe les quotas du chat.
+5. **Ordre** : suivre les phases 2 → 7 telles quelles, ou mettre le site en ligne plus tôt (phase
+   6 juste après la phase 2) et enrichir ensuite ?

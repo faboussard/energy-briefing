@@ -1,138 +1,189 @@
-# Le Point Énergie
+# Point Énergie
 
-Un bot qui lit chaque matin les marchés européens de l'électricité et du gaz, rédige un point
-du jour et répond aux questions, avec un **modèle open source qui tourne en local**.
+Un site qui résume chaque matin les marchés européens de l'électricité et du gaz, et un
+assistant qui répond aux questions en interrogeant les données en direct. Le texte est rédigé
+par un **modèle de langage open source** ; tous les chiffres sont calculés en SQL.
 
-- **Données** : prix day-ahead de l'électricité (FR, DE) au pas de 15 minutes, gaz TTF,
-  remplissage des stockages de gaz (FR, DE, UE), actualités énergie.
+- **Données** : prix day-ahead de l'électricité (France, Allemagne) depuis 2015, gaz TTF depuis
+  2017, remplissage des stockages de gaz (France, Allemagne, UE) depuis 2015, actualités
+  énergie françaises et internationales.
 - **Stockage** : [QuestDB](https://questdb.io), base de données de séries temporelles.
-- **Bot** : un serveur [MCP](https://modelcontextprotocol.io) en lecture seule sur QuestDB,
-  branché sur [Open WebUI](https://openwebui.com) + [Ollama](https://ollama.com)
-  (Mistral Small 3.2 sur GPU), ou sur Claude Code / Claude Desktop.
-- **Page web** : le point du jour en mise en page éditoriale, chiffres clés et graphiques.
+- **Assistant** : un serveur [MCP](https://modelcontextprotocol.io) en lecture seule sur
+  QuestDB, piloté par un modèle open source (Qwen3 en local via [Ollama](https://ollama.com),
+  ou Mistral Small hébergé en France par OVHcloud AI Endpoints).
+- **Site** : point du jour, chiffres clés, graphiques interactifs (dont la comparaison avec
+  l'année précédente), fil d'actualité et chat intégré.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph Sources
+    subgraph Sources gratuites
         EC[Energy-Charts / ENTSO-E<br/>prix day-ahead]
         AG[GIE AGSI+<br/>stockages gaz]
         YH[Yahoo<br/>TTF indicatif]
-        RSS[Flux RSS<br/>actualités]
+        RSS[9 flux RSS<br/>FR + international]
     end
-    Sources -->|energy ingest<br/>ILP / HTTP| Q[(QuestDB)]
-    Q -->|SQL : chiffres calculés| B[energy brief]
-    B -->|prompt| L[Ollama<br/>Mistral Small 3.2]
+    Sources -->|energy ingest / backfill<br/>ILP sur HTTP| Q[(QuestDB)]
+    Q -->|faits calculés en SQL| B[energy brief]
+    B --> L[Modèle de langage<br/>API compatible OpenAI]
     L -->|point du jour| Q
     Q -->|utilisateur lecture seule| M[Serveur MCP]
-    M --> W[Open WebUI<br/>chat]
-    M --> C[Claude Code / Desktop]
-    Q --> P[Page web<br/>Le Point Énergie]
+    M <--> C[Assistant<br/>boucle d'outils]
+    C <--> L
+    Q --> W[Site FastAPI]
+    C --> W
 ```
 
 Chaque matin, `energy daily` charge les nouvelles données, calcule les chiffres du jour en SQL
-(moyennes, écarts, extrêmes) et demande au modèle de les **rédiger**. Le modèle ne calcule rien :
-il reçoit des faits déjà vérifiés, ce qui limite le risque de chiffres inventés.
-
-## Sources de données
-
-| Donnée | Source | Accès | Licence / limite |
-| --- | --- | --- | --- |
-| Prix day-ahead électricité | [Energy-Charts](https://api.energy-charts.info) (Fraunhofer ISE) | gratuit, sans clé | CC BY 4.0 (Bundesnetzagentur / SMARD.de) |
-| Prix day-ahead électricité | [ENTSO-E Transparency Platform](https://transparency.entsoe.eu) | jeton gratuit | données publiques (règlement UE 543/2013), prioritaire si `ENTSOE_TOKEN` est défini |
-| Stockages de gaz | [GIE AGSI+](https://agsi.gie.eu) | clé gratuite | citer la source |
-| Gaz TTF | Yahoo Finance (`TTF=F`, contrat coté au NYMEX) | gratuit | **non officiel, indicatif, redistribution interdite**. La référence (ICE Endex) est payante |
-| Actualités | Le Monde Énergies, Connaissance des Énergies, Google Actualités (RSS) | gratuit | titre, chapô et lien seulement |
-
-Le prix du gaz français (PEG, EEX) n'a pas de source gratuite : il n'est pas suivi.
+(moyennes, écarts, extrêmes, comparaisons) et demande au modèle de les **rédiger**. Quand un
+visiteur pose une question, le modèle choisit un outil MCP (`market_snapshot`,
+`power_history`…), le serveur MCP l'exécute en lecture seule sur QuestDB, et le modèle rédige
+la réponse à partir du résultat.
 
 ## Démarrage rapide
 
-Prérequis : [uv](https://docs.astral.sh/uv/), Docker. Pour le modèle local : un GPU NVIDIA
-avec environ 16 Go de VRAM et le NVIDIA Container Toolkit.
+Prérequis : [uv](https://docs.astral.sh/uv/) et Docker. Pour le modèle local : Ollama et un GPU
+(Qwen3 8B demande environ 6 Go de VRAM).
 
 ```bash
-cp .env.example .env              # ajouter la clé AGSI (et le jeton ENTSO-E si disponible)
+cp .env.example .env               # clé AGSI+ (gratuite), jeton ENTSO-E (optionnel)
 uv sync
-docker compose up -d              # QuestDB (console sur http://127.0.0.1:9000)
-uv run energy ingest --days 90    # 90 jours d'historique
-uv run energy web                 # http://127.0.0.1:8000
+docker compose up -d               # QuestDB, console sur http://127.0.0.1:9000
+uv run energy backfill             # tout l'historique (5 minutes environ)
+ollama pull qwen3:8b               # modèle local (5,2 Go)
+uv run energy brief                # rédige le point du jour
+uv run energy web                  # http://127.0.0.1:8000
 ```
 
-Avec le modèle local et le chat :
-
-```bash
-docker compose --profile full up -d --build
-docker compose exec ollama ollama pull mistral-small3.2   # environ 15 Go
-uv run energy brief               # rédige le point du jour
-```
-
-Sans GPU, le point du jour peut être rédigé par Claude : `uv sync --extra anthropic`,
-puis `LLM_PROVIDER=anthropic` et `ANTHROPIC_API_KEY` dans `.env`.
+Sans GPU : dans `.env`, faire pointer `LLM_BASE_URL` vers une API compatible OpenAI (OVHcloud
+AI Endpoints, Mistral…) avec sa clé `LLM_API_KEY`. Le code ne change pas.
 
 | Commande | Rôle |
 | --- | --- |
-| `uv run energy ingest --days N` | charge N jours (idempotent : relancer ne crée pas de doublons) |
-| `uv run energy brief [--dry-run]` | rédige le point du jour (`--dry-run` affiche le prompt) |
-| `uv run energy daily` | ingest + brief, la tâche du matin ([exemple de crontab](scripts/crontab.example)) |
-| `uv run energy mcp [--http]` | serveur MCP (stdio, ou HTTP sur le port 8001) |
-| `uv run energy web` | page web |
+| `uv run energy ingest --days N` | charge les N derniers jours (idempotent) |
+| `uv run energy backfill [--since AAAA-MM-JJ]` | charge tout l'historique, année par année |
+| `uv run energy brief [--dry-run]` | rédige le point du jour (`--dry-run` : affiche le prompt) |
+| `uv run energy daily` | ingest + brief, la tâche du matin ([crontab d'exemple](scripts/crontab.example)) |
+| `uv run energy mcp [--http]` | serveur MCP seul (stdio, ou HTTP sur le port 8001) |
+| `uv run energy web` | site + assistant |
 | `uv run pytest` / `uv run ruff check .` | tests / lint |
 
-## Poser des questions au bot
+Le serveur MCP se branche aussi sur Claude Code :
+`claude mcp add energie-marches -- uv --directory /chemin/vers/energy-briefing run energy mcp`.
 
-**Open WebUI** (http://127.0.0.1:3000, le premier compte créé est administrateur) :
-*Réglages admin → Outils externes → Ajouter une connexion*, type **MCP (Streamable HTTP)**,
-URL `http://mcp:8001/mcp`. Dans une conversation, activer l'outil `energie-marches` et
-choisir le modèle `mistral-small3.2`. Pour de meilleurs appels d'outils, régler l'appel de
-fonctions sur **Natif** dans les paramètres avancés du modèle.
+## Les fichiers et leur rôle
 
-**Claude Code** (transport stdio) :
+| Fichier | Rôle |
+| --- | --- |
+| `src/energy_briefing/config.py` | Réglages lus dans les variables d'environnement et `.env` (clés, zones, modèle). |
+| `src/energy_briefing/sources/energy_charts.py` | Prix day-ahead via Energy-Charts (sans clé). Gère le changement de zone allemande de 2018 et les erreurs 429. |
+| `src/energy_briefing/sources/entsoe.py` | Prix day-ahead via ENTSO-E (jeton gratuit). Parseur XML maison, gère les courbes A03. |
+| `src/energy_briefing/sources/agsi.py` | Stockages de gaz par pays et UE via GIE AGSI+. |
+| `src/energy_briefing/sources/yahoo_ttf.py` | Clôtures TTF via Yahoo Finance (indicatif, non officiel). |
+| `src/energy_briefing/sources/news.py` | 9 flux RSS gratuits : titre, chapô, lien, langue. |
+| `src/energy_briefing/db.py` | Schéma QuestDB, écriture ILP, lecture SQL avec l'utilisateur en lecture seule. |
+| `src/energy_briefing/ingest.py` | Ingestion quotidienne (`run`) et import historique (`backfill`). Une source en panne n'arrête pas les autres. |
+| `src/energy_briefing/facts.py` | Tous les calculs : moyennes journalières, extrêmes, écarts, résumés de période, comparaisons N-1. |
+| `src/energy_briefing/briefing.py` | Prompt du point du jour, appel au modèle, stockage du texte et des faits utilisés. |
+| `src/energy_briefing/llm.py` | Client de l'API compatible OpenAI, avec messages d'erreur lisibles (quota, clé, modèle absent). |
+| `src/energy_briefing/mcp_server.py` | Serveur MCP : 4 outils métier et 3 outils SQL, en lecture seule. |
+| `src/energy_briefing/chat.py` | Assistant : client MCP + boucle d'appels d'outils avec le modèle. |
+| `src/energy_briefing/web/app.py` | API FastAPI : données des graphiques, point du jour, chat. |
+| `src/energy_briefing/web/static/index.html` | Le site : HTML, CSS et JavaScript sans framework, graphiques SVG dessinés à la main. |
+| `src/energy_briefing/cli.py` | La commande `energy`. |
+| `tests/` | Tests des parseurs sur des réponses enregistrées, découpage du backfill, durée des créneaux. |
+| `docker-compose.yml` / `Dockerfile` | QuestDB ; profil `full` avec Ollama, serveur MCP et site en conteneurs. |
+| `scripts/crontab.example` | Planification : point du jour à 7 h, prix du lendemain à 13 h 30. |
 
-```bash
-claude mcp add energie-marches -- uv --directory /chemin/vers/energy-briefing run energy mcp
-```
+## Les données : sources et choix techniques
 
-Outils exposés : `market_snapshot`, `power_history`, `search_news`, `latest_briefing`,
-et pour les questions imprévues `list_tables`, `describe_table`, `run_query`.
+### Sources
 
-## Choix techniques
+| Donnée | Source | Historique | Granularité | Licence / limite |
+| --- | --- | --- | --- | --- |
+| Prix day-ahead FR, DE | [Energy-Charts](https://api.energy-charts.info) (Fraunhofer ISE) | 2015 → | horaire jusqu'au 30/09/2025, puis 15 min | CC BY 4.0 (Bundesnetzagentur / SMARD.de) |
+| Prix day-ahead (alternative) | [ENTSO-E Transparency Platform](https://transparency.entsoe.eu) | 2015 → | idem | données publiques (règlement UE 543/2013), prioritaire si `ENTSOE_TOKEN` est défini |
+| Stockages de gaz | [GIE AGSI+](https://agsi.gie.eu) | 2011 → (chargé depuis 2015) | journalière | gratuit avec clé, citer la source |
+| Gaz TTF | Yahoo Finance (`TTF=F`, contrat coté au NYMEX) | 10/2017 → | clôture quotidienne | **non officiel, redistribution interdite** : à remplacer avant publication (voir [docs/PLAN.md](docs/PLAN.md)) |
+| Actualités | Connaissance des Énergies, Révolution Énergétique, L'EnerGeek, Clean Energy Wire, Energy Monitor, LNG Prime, OilPrice.com, World Nuclear News, The Guardian | flux du moment | — | titre, chapô et lien seulement |
 
-- **QuestDB** pour des séries horodatées : `SAMPLE BY 1d ALIGN TO CALENDAR TIME ZONE
-  'Europe/Paris'` donne les moyennes par journée de livraison, `LATEST ON` la dernière valeur
-  par pays. Chaque table a une clé `DEDUP UPSERT KEYS` : l'ingestion est rejouable.
-- **Écriture en ILP, lecture en SQL Postgres** : le protocole d'ingestion de QuestDB pour
-  écrire vite, n'importe quel client Postgres (psycopg) pour lire.
-- **Sécurité du serveur MCP** : il se connecte avec l'utilisateur QuestDB **en lecture seule**.
-  Un `DROP TABLE` demandé par le modèle est refusé par la base elle-même, pas par un filtre
-  de mots-clés. En HTTP, les noms d'hôte sont vérifiés (protection contre le DNS rebinding).
-- **Des outils métier avant le SQL libre** : un modèle local de 24 milliards de paramètres
-  appelle bien `market_snapshot` mais écrit moins bien du SQL QuestDB.
-- **Le Markdown du modèle est rendu côté serveur sans HTML brut** : pas d'injection de script.
-- **Tout est local** : modèle, base, chat. Aucune donnée ne sort de la machine (sauf si l'on
-  choisit Claude).
+Le prix du gaz français (PEG, EEX) n'a pas de source gratuite : il n'est pas suivi.
 
-## Limites
+### Choix techniques, et pourquoi
 
-- Le point du jour **explique**, il ne **prévoit** pas. Les liens entre actualités et prix sont
-  présentés comme des explications possibles.
-- Le TTF vient d'une source non officielle. Pour un usage professionnel, il faut une source
-  sous licence (ICE, EEX, Montel…).
-- Les actualités viennent de flux RSS généralistes : pas de dépêches de marché en temps réel.
+**QuestDB plutôt que DuckDB.** Le projet précédent utilisait DuckDB, parfait pour de
+l'analyse ponctuelle, mais qui n'accepte qu'un seul processus en écriture. Ici, l'ingestion
+écrit pendant que le site et le serveur MCP lisent en continu : il faut une vraie base serveur.
+QuestDB est conçue pour les séries horodatées et apporte les fonctions dont on a besoin :
+`SAMPLE BY` (agrégats par période), `LATEST ON` (dernière valeur par pays), la déduplication
+à l'écriture, et un utilisateur en lecture seule.
 
-## Structure
+**Écrire en ILP, lire en SQL Postgres.** L'ingestion utilise le protocole ILP de QuestDB
+(rapide, par lots). La lecture passe par le protocole PostgreSQL avec psycopg : n'importe quel
+client Postgres fonctionne, sans dépendance propriétaire.
 
-```
-src/energy_briefing/
-  sources/        un module par source : fetch() + parse()
-  db.py           schéma QuestDB, écriture ILP, lecture SQL
-  ingest.py       orchestration de l'ingestion
-  facts.py        chiffres du jour calculés en SQL
-  briefing.py     prompt + rédaction + stockage du point du jour
-  llm.py          Ollama ou Claude
-  mcp_server.py   serveur MCP (stdio / HTTP)
-  web/            API FastAPI + page éditoriale (SVG, sans bibliothèque de graphiques)
-  cli.py          commande energy
-tests/            parseurs testés sur des réponses réelles enregistrées
-```
+**Ingestion idempotente.** Chaque table a une clé `DEDUP UPSERT KEYS` (par exemple `ts, zone`
+pour les prix). Recharger une période remplace les lignes au lieu de les dupliquer : on peut
+relancer `ingest` ou `backfill` à volonté, et une correction publiée par une source écrase
+l'ancienne valeur.
+
+**Horodatages en UTC, journées de Paris.** On stocke tout en UTC, sans ambiguïté aux
+changements d'heure. Les agrégats journaliers utilisent
+`SAMPLE BY 1d ALIGN TO CALENDAR TIME ZONE 'Europe/Paris'` : une journée de livraison commence
+à minuit heure de Paris (23 h UTC en hiver, 22 h en été). Les fenêtres « N derniers jours »
+partent aussi de minuit heure de Paris, sinon le premier jour serait partiel et sa moyenne
+fausse.
+
+**Granularité native, sans interpolation.** Le marché day-ahead européen est passé de l'heure
+au quart d'heure le 1er octobre 2025. On stocke chaque prix à son pas d'origine ; on ne
+fabrique pas de quarts d'heure à partir de l'historique horaire. Les calculs qui dépendent de
+la durée (heures de prix négatifs) déduisent la durée d'un créneau du nombre de créneaux de la
+journée : 23 à 25 = horaire, 92 à 100 = quart d'heure.
+
+**Import historique par année.** Energy-Charts limite le nombre de requêtes, pas leur taille :
+une année entière passe en une requête. Le backfill charge donc année par année (24 requêtes
+pour FR et DE depuis 2015), avec des pauses croissantes en cas d'erreur 429. La zone allemande
+change le 1er octobre 2018 (DE-AT-LU puis DE-LU) : le découpage coupe à cette date.
+
+**Données manquantes signalées, jamais comblées.** Si une source n'a pas de données pour un
+jour (par exemple le 21 novembre 2026 sur Energy-Charts), le jour reste vide et les résumés le
+listent dans `missing_days`. L'assistant peut ainsi le dire au lieu d'inventer.
+
+**Le modèle ne calcule rien.** Les petits modèles se trompent en arithmétique : en test,
+Qwen3 8B confondait les écarts à 7 jours et à un an. Tous les chiffres (moyennes, écarts en %
+et en points, jour le plus cher, heures de prix négatifs) sont donc calculés en SQL ou en
+Python et transmis tout prêts. Le point du jour enregistre aussi les faits utilisés (colonne
+`facts`), pour pouvoir vérifier chaque chiffre a posteriori.
+
+**Comparaison N-1.** Électricité : décalage de 364 jours (52 semaines) pour comparer un lundi
+à un lundi, avec une moyenne mobile sur 7 jours qui lisse l'effet semaine / week-end. Gaz et
+stockages : même date calendaire.
+
+**Vérification de l'historique.** Les ordres de grandeur ont été recoupés avec les bilans
+publiés : prix moyen France 2024 = 58,0 €/MWh, 2020 = 32,2 €/MWh ; 352 heures de prix
+négatifs en 2024 (les bilans de marché donnent environ 359 h).
+
+**Sécurité de l'assistant.** Le serveur MCP lit avec l'utilisateur QuestDB en lecture seule :
+un `DROP TABLE` demandé par le modèle est refusé par la base elle-même, pas par un filtre de
+mots-clés. Le Markdown produit par le modèle est converti en HTML côté serveur sans HTML
+brut : pas d'injection de script dans la page. En HTTP, le serveur MCP vérifie le nom d'hôte
+(protection contre le DNS rebinding).
+
+**Actualités.** Uniquement des sources gratuites et sans paywall, françaises et
+internationales. On ne garde que le titre, le chapô et le lien, jamais l'article.
+
+**API compatible OpenAI.** Ollama, OVHcloud AI Endpoints, Mistral ou vLLM parlent tous ce
+format. Passer d'un modèle local à un modèle hébergé revient à changer deux variables
+d'environnement.
+
+## Limites connues
+
+- Le point du jour décrit et explique ; il ne prévoit pas. Avec un modèle 8B, les explications
+  causales restent fragiles (attribution d'un mouvement de prix à une actualité sans rapport) :
+  un modèle plus gros (Mistral Small 24B, par exemple) est recommandé pour la mise en ligne.
+- Le TTF vient d'une source non officielle et ne doit pas être publié tel quel.
+- Pas encore de limitation de débit sur le chat : à ajouter avant toute mise en ligne.
+
+La suite (mise en ligne sur OVH, nouvelles sources, périodes au choix sur les graphiques,
+sécurité du chat public) est décrite dans [docs/PLAN.md](docs/PLAN.md).

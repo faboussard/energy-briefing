@@ -54,8 +54,13 @@ def main() -> None:
         ingest.backfill(args.since)
     if args.command in ("brief", "daily"):
         from energy_briefing import briefing
+        from energy_briefing.llm import LLMUnavailable
 
-        result = briefing.generate(getattr(args, "day", None), getattr(args, "dry_run", False))
+        try:
+            result = briefing.generate(getattr(args, "day", None), getattr(args, "dry_run", False))
+        except LLMUnavailable as exc:
+            # Les données restent chargées : seul le texte du jour manque.
+            raise SystemExit(f"Point du jour non rédigé : {exc}") from exc
         print(result["content"])
         if result["model"]:
             print(f"\n— enregistré dans QuestDB ({result['model']})")

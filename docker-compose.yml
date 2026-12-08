@@ -61,7 +61,7 @@ services:
       QDB_HOST: questdb
       QDB_READONLY_USER: ${QDB_READONLY_USER:-reader}
       QDB_READONLY_PASSWORD: ${QDB_READONLY_PASSWORD:-reader}
-      OLLAMA_URL: http://ollama:11434
+      LLM_BASE_URL: http://ollama:11434/v1
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
