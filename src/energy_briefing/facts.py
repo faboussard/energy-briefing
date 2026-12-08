@@ -11,7 +11,7 @@ Les journées sont celles de Paris : une journée de livraison d'électricité c
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from energy_briefing import db
+from energy_briefing import db, stories
 from energy_briefing.config import settings
 
 PARIS = ZoneInfo("Europe/Paris")
@@ -186,6 +186,58 @@ def gas_facts() -> dict:
     }
 
 
+MONTHS = (
+    "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre",
+    "octobre", "novembre", "décembre",
+)  # fmt: skip
+
+
+def month_label(d: date) -> str:
+    """2026-10-01 -> « octobre 2026 » : le modèle lit mieux une date écrite en toutes lettres."""
+    return f"{MONTHS[d.month - 1]} {d.year}"
+
+
+def gas_monthly_facts(hub: str = "TTF") -> dict:
+    """Dernière moyenne mensuelle publiée par l'Insee, avec ses écarts déjà calculés."""
+    rows = db.query(
+        "SELECT ts, price, updated FROM gas_prices_monthly WHERE hub = %s "
+        "ORDER BY ts DESC LIMIT 13",
+        (hub,),
+    )
+    if not rows:
+        return {}
+    last = rows[0]
+    month = last["ts"].date()
+    prev = rows[1] if len(rows) > 1 else None
+    year_ago = next(
+        (r for r in rows if r["ts"].date() == date(month.year - 1, month.month, 1)), None
+    )
+    return {
+        "hub": hub,
+        "kind": "moyenne mensuelle (contrat à terme du mois suivant), pas un prix du jour",
+        "month": month_label(month),
+        "avg_eur_mwh": _r(last["price"]),
+        "previous_month": prev and month_label(prev["ts"].date()),
+        "previous_month_avg_eur_mwh": prev and _r(prev["price"]),
+        "change_vs_previous_month_pct": _pct(last["price"], prev and prev["price"]),
+        "same_month_last_year_avg_eur_mwh": year_ago and _r(year_ago["price"]),
+        "change_vs_1_year_pct": _pct(last["price"], year_ago and year_ago["price"]),
+        "source": "Insee",
+        "source_updated": last["updated"].date().isoformat(),
+    }
+
+
+def gas_monthly(hub: str = "TTF", months: int | None = None) -> list[tuple[str, float]]:
+    """Moyennes mensuelles [(AAAA-MM-01, €/MWh)], de la plus ancienne à la plus récente."""
+    sql = "SELECT ts, price FROM gas_prices_monthly WHERE hub = %s ORDER BY ts DESC"
+    params: list = [hub]
+    if months:
+        sql += " LIMIT %s"
+        params.append(months)
+    rows = db.query(sql, params)
+    return [(r["ts"].date().isoformat(), round(r["price"], 1)) for r in reversed(rows)]
+
+
 def storage_facts() -> list[dict]:
     facts = []
     for country in settings.storage_countries:
@@ -225,12 +277,18 @@ def storage_facts() -> list[dict]:
     return facts
 
 
-def recent_news(hours: int = 48, limit: int = 15, keyword: str = "") -> list[dict]:
+def recent_news(
+    hours: int = 48, limit: int = 15, keyword: str = "", sources: tuple[str, ...] = ()
+) -> list[dict]:
+    """sources : si non vide, seulement ces médias (le fil du site : médias spécialisés)."""
     sql = (
         "SELECT ts, source, lang, title, link, summary FROM news "
         "WHERE ts >= dateadd('h', %s, now())"
     )
     params: list = [-hours]
+    if sources:
+        sql += f" AND source IN ({', '.join(['%s'] * len(sources))})"
+        params += list(sources)
     if keyword:
         sql += " AND (title ILIKE %s OR summary ILIKE %s)"
         params += [f"%{keyword}%", f"%{keyword}%"]
@@ -257,13 +315,40 @@ def recent_news(hours: int = 48, limit: int = 15, keyword: str = "") -> list[dic
     return articles[:limit]
 
 
+def top_stories(days: int = 7, limit: int = 6) -> list[dict]:
+    """Les sujets repris par le plus de médias sur `days` jours (voir stories.py)."""
+    rows = db.query(
+        "SELECT ts, source, lang, title, link FROM news "
+        "WHERE ts >= dateadd('d', %s, now()) ORDER BY ts DESC LIMIT 2000",
+        [-days],
+    )
+    articles, seen = [], set()
+    for r in rows:
+        if r["title"].lower() not in seen:
+            seen.add(r["title"].lower())
+            articles.append(r)
+    result = stories.top_stories(articles, limit=limit)
+
+    def paris(ts: datetime) -> str:
+        return ts.replace(tzinfo=UTC).astimezone(PARIS).strftime("%Y-%m-%d %H:%M")
+
+    for story in result:
+        story["first"], story["last"] = paris(story["first"]), paris(story["last"])
+    return result
+
+
 def snapshot(today: date | None = None) -> dict:
     today = today or paris_today()
     return {
         "date": today.isoformat(),
         "power": [power_facts(zone, today) for zone in settings.power_zones],
         "gas": gas_facts() if settings.publish_ttf else {},
+        "gas_monthly": gas_monthly_facts(),
         "storage": storage_facts(),
+        # Sujets les plus repris (7 jours), sans le détail des articles : titre, lien, médias.
+        "top_stories": [
+            {k: v for k, v in story.items() if k != "articles"} for story in top_stories()
+        ],
         "news": recent_news(),
     }
 

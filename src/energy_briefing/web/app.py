@@ -23,14 +23,17 @@ from markdown_it import MarkdownIt
 from pydantic import BaseModel, Field
 
 from energy_briefing import briefing, db, facts
+from energy_briefing.answercache import AnswerCache
 from energy_briefing.chat import EnergyBot
 from energy_briefing.config import settings
 from energy_briefing.llm import LLMUnavailable
 from energy_briefing.ratelimit import ChatLimiter, Limited
+from energy_briefing.sources import news as news_feeds
 
 STATIC = Path(__file__).parent / "static"
 markdown = MarkdownIt("js-default")  # js-default : HTML brut désactivé, liens javascript: refusés
 bot = EnergyBot()
+answers = AnswerCache(ttl_s=settings.chat_cache_ttl_s)
 limiter = ChatLimiter(
     per_ip_per_hour=settings.chat_per_ip_per_hour,
     daily_quota=settings.chat_daily_quota,
@@ -122,11 +125,14 @@ async def chat(request: ChatRequest, http: Request) -> dict:
     # Derrière Caddy, uvicorn (--proxy-headers) remplace l'adresse du proxy par celle du
     # visiteur, lue dans X-Forwarded-For.
     ip = http.client.host if http.client else "inconnue"
+    history = [m.model_dump() for m in request.messages]
+    key = AnswerCache.key(history, _data_version())
+    cached = answers.get(key)
+    if cached is not None:  # question fréquente : ni modèle, ni quota consommé
+        return {**cached, "cached": True}
     try:
         async with limiter.slot(ip):
-            result = await asyncio.wait_for(
-                bot.ask([m.model_dump() for m in request.messages]), settings.chat_timeout_s
-            )
+            result = await asyncio.wait_for(bot.ask(history), settings.chat_timeout_s)
     except Limited as exc:
         headers = {"Retry-After": str(exc.retry_after)}
         raise HTTPException(429, exc.message, headers=headers) from None
@@ -136,7 +142,22 @@ async def chat(request: ChatRequest, http: Request) -> dict:
         # Le détail (adresse interne du modèle...) va dans les logs, pas au visiteur.
         log.warning("assistant indisponible : %s", exc)
         raise HTTPException(503, UNAVAILABLE) from exc
-    return {**result, "html": markdown.render(result["answer"])}
+    response = {**result, "html": markdown.render(result["answer"])}
+    # Seules les réponses appuyées sur la base (au moins un outil, aucun en erreur) sont
+    # resservies à d'autres visiteurs.
+    tools = result.get("tools") or []
+    if result["answer"] and tools and not any(t["is_error"] for t in tools):
+        answers.put(key, response)
+    return {**response, "cached": False}
+
+
+def _data_version() -> str:
+    """Journée de Paris + dernier prix chargé : change dès qu'une ingestion apporte du neuf."""
+    try:
+        last = _last_power_ts()
+    except Exception:  # noqa: BLE001 - base injoignable : le modèle répondra (ou pas) sans cache
+        last = "?"
+    return f"{facts.paris_today()}|{last}"
 
 
 @app.get("/api/briefing")
@@ -151,12 +172,18 @@ def get_briefing(day: date | None = None) -> dict | None:
 def snapshot() -> dict:
     data = facts.snapshot()
     data.pop("news")  # servi par /api/news
+    data.pop("top_stories")  # servi par /api/top-stories
     return data
 
 
 @app.get("/api/news")
 def news(hours: int = Query(72, ge=1, le=720)) -> list[dict]:
-    return facts.recent_news(hours=hours, limit=20)
+    return facts.recent_news(hours=hours, limit=20, sources=news_feeds.SPECIALIZED)
+
+
+@app.get("/api/top-stories")
+def top_stories(days: int = Query(7, ge=1, le=30)) -> list[dict]:
+    return facts.top_stories(days=days)
 
 
 @app.get("/api/power/daily")
@@ -195,10 +222,14 @@ def compare(
 @app.get("/api/history")
 def history() -> dict:
     """Historique long (depuis 2015) : prix mensuel de l'électricité en France, stockages
-    de gaz par semaine (France et UE)."""
+    de gaz par semaine (France et UE), prix mensuel du gaz TTF (Insee, avec sa date de mise
+    à jour, à afficher avec la source)."""
+    gas = facts.gas_monthly_facts()
     return {
         "power": {"FR": facts.monthly_power("FR")},
         "storage": {c: facts.weekly_storage(c) for c in ("FR", "EU")},
+        "gas": {"TTF": facts.gas_monthly()},
+        "gas_updated": gas.get("source_updated"),
     }
 
 

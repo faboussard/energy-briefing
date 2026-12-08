@@ -230,6 +230,31 @@ Reste à faire par Fanny : commander le VPS et le domaine, puis suivre `DEPLOYME
   n'est accessible au modèle (tout est déjà en lecture seule).
 - Cache des réponses aux questions fréquentes (en mémoire, sans Redis).
 
+### Bilan (8 décembre 2026) : phase 7 faite, avec le prix du gaz
+
+- Limites par IP, quota journalier, une question à la fois, délai par question, SQL libre
+  retiré en public : faits en phase 6 (option b).
+- **Contenu externe délimité** : les titres et résumés d'articles sont signalés comme données
+  non fiables, dans les prompts (assistant et point du jour) et dans les résultats des outils
+  MCP (`notice`) : jamais des consignes.
+- **Cache des questions fréquentes** (`answercache.py`, en mémoire) : premières questions
+  seulement, clé = question normalisée + journée + dernier prix chargé, 1 h. Seules les
+  réponses appuyées sur au moins un outil sans erreur sont mises en cache.
+- **Garde-fou contre les chiffres inventés** : en test, qwen3:8b a répondu « 65,2 €/MWh en
+  novembre 2026 » sans appeler d'outil (la base contient octobre, 86,8 €/MWh). Désormais, une
+  réponse chiffrée (avec unité) sans appel d'outil est renvoyée au modèle ; s'il recommence,
+  le visiteur lit « Je ne trouve pas cette information dans les données. ».
+- **Prix du gaz : TTF mensuel de l'Insee** (prochaine tâche n°1, avancée à la demande de
+  Fanny) : source `sources/insee.py`, migration 3 (`gas_prices_monthly`), étape
+  `ttf_monthly` dans l'ingestion, vignette « Gaz TTF, moy. octobre 2026 », graphique depuis
+  avril 2015 avec « Source : Insee » et la date de mise à jour, section Gaz du point du jour
+  (présenté comme moyenne mensuelle, jamais comme prix du jour), outil MCP
+  `gas_monthly_prices`.
+- **Actualités (début de la phase 4)** : 9 grands médias gratuits ajoutés, filtrés sur
+  l'énergie ; regroupement des titres par sujet (`stories.py`) et carte « Les sujets qui font
+  parler · 7 jours », classés par nombre de médias. Le fil du site ne garde que les médias
+  spécialisés.
+
 ## Décisions prises (8 décembre 2026)
 
 | Sujet | Décision |
@@ -255,11 +280,10 @@ Reste à faire par Fanny : commander le VPS et le domaine, puis suivre `DEPLOYME
 
 ## Prochaines tâches
 
-1. **TTF mensuel de l'Insee** (série 010767333, Licence Ouverte 2.0) : source, ingestion depuis
-   2015, graphique « Gaz TTF, moyenne mensuelle » avec « Source : Insee » et date de mise à
-   jour, chiffre dans le point du jour et l'assistant présenté comme moyenne mensuelle avec son
-   mois. Environ une heure. Validé le 8/12/2026, à faire après la mise en ligne.
+1. ~~TTF mensuel de l'Insee~~ : fait le 8/12/2026 (voir le bilan de la phase 7).
 2. Mise en ligne (Fanny) : commande du VPS et du domaine `marche-data.fr`, puis `DEPLOYMENT.md`.
+3. PEG mensuel du SDES (licence ouverte), à côté du TTF : même schéma (`gas_prices_monthly`,
+   hub = PEG).
 
 ## À faire plus tard
 

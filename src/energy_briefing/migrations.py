@@ -117,6 +117,26 @@ MIGRATIONS: list[tuple[int, str, list[str | AddColumn]]] = [
             """,
         ],
     ),
+    (
+        3,
+        "prix du gaz mensuels (Insee)",
+        [
+            # Une ligne par mois et par marché : ts = 1er du mois, price = moyenne du mois
+            # (€/MWh), updated = date de mise à jour de la série chez l'éditeur (à afficher
+            # avec la source). Table distincte de gas_prices : une moyenne mensuelle ne se
+            # mélange pas avec des cours quotidiens.
+            """
+            CREATE TABLE IF NOT EXISTS gas_prices_monthly (
+                ts TIMESTAMP,
+                hub SYMBOL,
+                price DOUBLE,
+                updated TIMESTAMP,
+                source SYMBOL
+            ) TIMESTAMP(ts) PARTITION BY YEAR WAL
+            DEDUP UPSERT KEYS(ts, hub)
+            """,
+        ],
+    ),
 ]
 
 # Table sans horodatage désigné, donc sans WAL : une insertion y est visible immédiatement

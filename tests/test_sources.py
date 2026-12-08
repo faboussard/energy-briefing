@@ -89,3 +89,12 @@ def test_slot_duration_hourly_then_quarter_hourly():
     assert _slot_hours(25) == 1.0  # passage à l'heure d'hiver
     assert _slot_hours(96) == 0.25  # quart d'heure (depuis octobre 2025)
     assert _slot_hours(92) == 0.25  # quart d'heure, passage à l'heure d'été
+
+
+def test_insee_monthly_ttf_skips_empty_months():
+    from energy_briefing.sources import insee
+
+    rows = insee.parse((FIXTURES / "insee_ttf.xml").read_bytes())
+    assert [(r["ts"].month, r["price"]) for r in rows] == [(8, 62.1), (9, 75.3), (10, 86.8)]
+    assert {r["updated"].date().isoformat() for r in rows} == {"2026-11-24"}
+    assert {(r["hub"], r["source"]) for r in rows} == {("TTF", "insee")}

@@ -87,6 +87,8 @@ class Settings:
     chat_daily_quota: int = field(default_factory=lambda: int(_env("CHAT_DAILY_QUOTA", "200")))
     chat_max_concurrent: int = field(default_factory=lambda: int(_env("CHAT_MAX_CONCURRENT", "2")))
     chat_timeout_s: int = field(default_factory=lambda: int(_env("CHAT_TIMEOUT_S", "120")))
+    # Durée de vie (s) des réponses mises en cache pour les premières questions ; 0 : pas de cache.
+    chat_cache_ttl_s: int = field(default_factory=lambda: int(_env("CHAT_CACHE_TTL_S", "3600")))
 
 
 settings = Settings()

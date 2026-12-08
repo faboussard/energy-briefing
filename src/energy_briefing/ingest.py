@@ -20,7 +20,7 @@ from datetime import UTC, date, datetime, timedelta
 from energy_briefing import db
 from energy_briefing.config import settings
 from energy_briefing.facts import paris_today
-from energy_briefing.sources import agsi, energy_charts, entsoe, news, yahoo_ttf
+from energy_briefing.sources import agsi, energy_charts, entsoe, insee, news, yahoo_ttf
 
 OK, PARTIAL, ERROR, SKIPPED = "ok", "partial", "error", "skipped"
 
@@ -135,6 +135,15 @@ def run(days: int = 10, today: date | None = None, log=None) -> Journal:
         ),
     )
 
+    # TTF mensuel de l'Insee : toute la série à chaque fois (40 Ko), dédupliquée à l'écriture.
+    journal.step(
+        "ttf_monthly",
+        insee.SOURCE,
+        start,
+        today,
+        lambda: db.write_rows("gas_prices_monthly", insee.fetch(None), symbols=("hub", "source")),
+    )
+
     for country in settings.storage_countries:
         if not settings.agsi_key:
             journal.skip(f"storage_{country}", agsi.SOURCE, start, today, "pas de clé AGSI_API_KEY")
@@ -201,6 +210,15 @@ def backfill(since: date, today: date | None = None, log=print) -> Journal:
         lambda: db.write_rows(
             "gas_prices", yahoo_ttf.fetch(since, today), symbols=("contract", "source")
         ),
+    )
+
+    # TTF mensuel de l'Insee : toute la série à chaque fois (40 Ko), dédupliquée à l'écriture.
+    journal.step(
+        "ttf_monthly",
+        insee.SOURCE,
+        since,
+        today,
+        lambda: db.write_rows("gas_prices_monthly", insee.fetch(since), symbols=("hub", "source")),
     )
 
     for country in settings.storage_countries:

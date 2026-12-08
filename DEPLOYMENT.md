@@ -266,6 +266,10 @@ Les journaux Docker sont au format JSON avec rotation (3 × 10 Mo par service).
 - Assistant : 10 questions par heure et par visiteur, une à la fois, 200 par jour pour tout le
   site, 2 en parallèle, 120 s maximum par question. Pas de SQL libre : seulement les outils
   métier (`CHAT_SQL_TOOLS=false`). Réglages dans `.env`.
-- Pas de prix du gaz Yahoo (`PUBLISH_TTF` forcé à `false`).
+- Questions fréquentes : une première question déjà posée (même texte, mêmes données) est
+  resservie depuis la mémoire pendant 1 h, sans appel au modèle ni quota consommé
+  (`CHAT_CACHE_TTL_S`).
+- Prix du gaz : moyenne mensuelle du TTF publiée par l'Insee (Licence Ouverte 2.0). Pas de
+  prix du gaz Yahoo (`PUBLISH_TTF` forcé à `false`).
 - Polices servies par le site : aucune requête vers Google (RGPD).
 - `/healthz`, `/docs`, `/openapi.json` : 404 depuis Internet (Caddy), disponibles en interne.

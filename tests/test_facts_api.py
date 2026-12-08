@@ -247,3 +247,101 @@ def test_history_monthly_power_uses_paris_months(client):
     history = client.get("/api/history").json()
     assert history["power"] == {"FR": [["2026-01-01", 20.0], ["2026-02-01", 100.0]]}
     assert set(history["storage"]) == {"FR", "EU"}
+
+
+def test_api_top_stories_counts_distinct_media(client):
+    now = datetime.now(UTC).replace(microsecond=0)
+    titles = [
+        ("Le Monde", "Emmanuel Macron annonce huit réacteurs EPR2 supplémentaires", 1),
+        ("Le Figaro", "Nucléaire : Macron officialise huit nouveaux réacteurs EPR2", 2),
+        ("Le Figaro", "Nucléaire : Macron officialise huit nouveaux réacteurs EPR2", 3),  # doublon
+        ("LNG Prime", "Qatar ships first LNG cargo", 4),
+        ("Le Parisien", "Macron : huit réacteurs EPR2 de plus", 24 * 10),  # hors des 7 jours
+    ]
+    write(
+        "news",
+        [
+            {
+                "ts": now - timedelta(hours=h),
+                "source": source,
+                "lang": "fr",
+                "title": title,
+                "link": f"https://example.org/{h}",
+                "summary": None,
+            }
+            for source, title, h in titles
+        ],
+        ("source", "lang"),
+    )
+    [story] = client.get("/api/top-stories").json()
+    assert story["media_count"] == 2 and story["sources"] == ["Le Figaro", "Le Monde"]
+    assert len(story["articles"]) == 2
+    assert "top_stories" not in client.get("/api/snapshot").json()
+    # Le point du jour reçoit les sujets, sans le détail des articles.
+    [compact] = facts.snapshot()["top_stories"]
+    assert compact["media_count"] == 2 and "articles" not in compact
+
+
+def write_gas_months(prices: dict[tuple[int, int], float]):
+    write(
+        "gas_prices_monthly",
+        [
+            {
+                "ts": datetime(y, m, 1, tzinfo=UTC),
+                "hub": "TTF",
+                "price": p,
+                "updated": datetime(2026, 11, 24, tzinfo=UTC),
+                "source": "insee",
+            }
+            for (y, m), p in prices.items()
+        ],
+        ("hub", "source"),
+    )
+
+
+def test_gas_monthly_facts_and_history(client):
+    write_gas_months({(2025, 10): 32.0, (2026, 9): 80.0, (2026, 10): 100.0})
+    gas = facts.gas_monthly_facts()
+    assert gas["month"] == "octobre 2026" and gas["avg_eur_mwh"] == 100.0
+    assert gas["previous_month"] == "septembre 2026"
+    assert gas["change_vs_previous_month_pct"] == 25.0
+    assert gas["change_vs_1_year_pct"] == 212.5
+    assert gas["source_updated"] == "2026-11-24"
+
+    history = client.get("/api/history").json()
+    assert history["gas"]["TTF"][-1] == ["2026-10-01", 100.0]
+    assert history["gas_updated"] == "2026-11-24"
+    assert client.get("/api/snapshot").json()["gas_monthly"]["avg_eur_mwh"] == 100.0
+
+    tool = mcp_server.gas_monthly_prices(months=2)
+    assert [m["month"] for m in tool["monthly"]] == ["septembre 2026", "octobre 2026"]
+    # Le TTF quotidien (Yahoo) reste caché, pas la moyenne mensuelle de l'Insee.
+    assert mcp_server.run_query("SELECT price FROM gas_prices_monthly")["row_count"] == 3
+
+
+def test_gas_tool_says_when_nothing_is_loaded(qdb):
+    with pytest.raises(ToolError, match="Je ne trouve pas"):
+        mcp_server.gas_monthly_prices()
+    assert facts.gas_monthly_facts() == {}
+
+
+def test_site_news_feed_shows_specialized_media_only(client):
+    now = datetime.now(UTC).replace(microsecond=0)
+    write(
+        "news",
+        [
+            {
+                "ts": now - timedelta(hours=i + 1),
+                "source": source,
+                "lang": "fr",
+                "title": f"Titre {i}",
+                "link": f"https://example.org/{i}",
+                "summary": None,
+            }
+            for i, source in enumerate(["L'EnerGeek", "BFM"])
+        ],
+        ("source", "lang"),
+    )
+    assert [a["source"] for a in client.get("/api/news").json()] == ["L'EnerGeek"]
+    # L'assistant cherche dans tous les médias.
+    assert len(mcp_server.search_news()["articles"]) == 2

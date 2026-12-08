@@ -20,8 +20,9 @@ flowchart LR
     subgraph Sources gratuites
         EC[Energy-Charts / ENTSO-E<br/>prix day-ahead]
         AG[GIE AGSI+<br/>stockages gaz]
-        YH[Yahoo<br/>TTF indicatif]
-        RSS[9 flux RSS<br/>FR + international]
+        IN[Insee<br/>TTF mensuel]
+        YH[Yahoo<br/>TTF indicatif, local]
+        RSS[18 flux RSS<br/>FR + international]
     end
     Sources -->|energy ingest / backfill<br/>ILP sur HTTP| Q[(QuestDB)]
     Q -->|faits calculés en SQL| B[energy brief]
@@ -83,17 +84,20 @@ Le serveur MCP se branche aussi sur Claude Code :
 | `src/energy_briefing/sources/entsoe.py` | Prix day-ahead via ENTSO-E (jeton gratuit). Parseur XML maison, gère les courbes A03. |
 | `src/energy_briefing/sources/agsi.py` | Stockages de gaz par pays et UE via GIE AGSI+. |
 | `src/energy_briefing/sources/yahoo_ttf.py` | Clôtures TTF via Yahoo Finance (indicatif, non officiel). |
-| `src/energy_briefing/sources/news.py` | 9 flux RSS gratuits : titre, chapô, lien, langue. |
+| `src/energy_briefing/sources/insee.py` | TTF, moyenne mensuelle depuis avril 2015 (Insee, série 010767333, Licence Ouverte 2.0) : le prix du gaz publié sur le site. |
+| `src/energy_briefing/sources/news.py` | 18 flux RSS gratuits : médias spécialisés, et grands médias généralistes filtrés sur l'énergie. Titre, chapô, lien, langue. |
+| `src/energy_briefing/stories.py` | « Les sujets qui font parler » : regroupe les titres qui parlent du même événement (similarité cosinus TF-IDF), classés par nombre de médias. Filtre énergie des flux généralistes. |
 | `src/energy_briefing/migrations.py` | Liste ordonnée des évolutions du schéma (tables, colonnes). |
 | `src/energy_briefing/ratelimit.py` | Limites de l'assistant public : questions par heure et par visiteur, quota journalier, une question à la fois. |
+| `src/energy_briefing/answercache.py` | Cache en mémoire des réponses aux premières questions (questions fréquentes), invalidé à chaque nouvelle donnée. |
 | `src/energy_briefing/backup.py` | Sauvegarde et restauration des données non rechargeables depuis les sources. |
 | `src/energy_briefing/db.py` | Application des migrations, écriture ILP, lecture SQL avec l'utilisateur en lecture seule et un délai maximal par requête. |
 | `src/energy_briefing/ingest.py` | Ingestion quotidienne (`run`) et import historique (`backfill`). Une source en panne n'arrête pas les autres ; chaque étape est notée dans `ingest_runs`. |
 | `src/energy_briefing/facts.py` | Tous les calculs : moyennes journalières, extrêmes, écarts, résumés de période, comparaisons N-1. |
 | `src/energy_briefing/briefing.py` | Prompt du point du jour, appel au modèle, stockage du texte et des faits utilisés. |
 | `src/energy_briefing/llm.py` | Client de l'API compatible OpenAI, avec messages d'erreur lisibles (quota, clé, modèle absent). |
-| `src/energy_briefing/mcp_server.py` | Serveur MCP : 4 outils métier et 3 outils SQL, en lecture seule. |
-| `src/energy_briefing/chat.py` | Assistant : client MCP + boucle d'appels d'outils avec le modèle. |
+| `src/energy_briefing/mcp_server.py` | Serveur MCP : 5 outils métier et 3 outils SQL, en lecture seule. |
+| `src/energy_briefing/chat.py` | Assistant : client MCP + boucle d'appels d'outils avec le modèle. Garde-fou : une réponse chiffrée sans appel d'outil est renvoyée au modèle, puis remplacée par « je ne trouve pas ». |
 | `src/energy_briefing/web/app.py` | API FastAPI : données des graphiques, point du jour, chat. |
 | `src/energy_briefing/web/static/index.html` | Le site : HTML, CSS et JavaScript sans framework, graphiques SVG dessinés à la main. |
 | `src/energy_briefing/cli.py` | La commande `energy`. |
@@ -110,10 +114,13 @@ Le serveur MCP se branche aussi sur Claude Code :
 | Prix day-ahead FR, DE | [Energy-Charts](https://api.energy-charts.info) (Fraunhofer ISE) | 2015 → | horaire jusqu'au 30/09/2025, puis 15 min | CC BY 4.0 (Bundesnetzagentur / SMARD.de) |
 | Prix day-ahead (alternative) | [ENTSO-E Transparency Platform](https://transparency.entsoe.eu) | 2015 → | idem | données publiques (règlement UE 543/2013), prioritaire si `ENTSOE_TOKEN` est défini |
 | Stockages de gaz | [GIE AGSI+](https://agsi.gie.eu) | 2011 → (chargé depuis 2015) | journalière | gratuit avec clé, citer la source |
+| Gaz TTF, moyenne mensuelle | [Insee](https://www.insee.fr/fr/statistiques/serie/010767333), série 010767333 (ICE Futures Europe, contrat du mois suivant) | 04/2015 → | mensuelle, publiée vers la fin du mois suivant | Licence Ouverte 2.0 : republication autorisée avec « Source : Insee » et la date de mise à jour |
 | Gaz TTF | Yahoo Finance (`TTF=F`, contrat coté au NYMEX) | 10/2017 → | clôture quotidienne | **non officiel, redistribution interdite** : collecté pour l'usage local, jamais publié (`PUBLISH_TTF=false` par défaut) |
-| Actualités | Connaissance des Énergies, Révolution Énergétique, L'EnerGeek, Clean Energy Wire, Energy Monitor, LNG Prime, OilPrice.com, World Nuclear News, The Guardian | flux du moment | — | titre, chapô et lien seulement |
+| Actualités | Spécialisés : Connaissance des Énergies, Révolution Énergétique, L'EnerGeek, Le Monde Énergies, Clean Energy Wire, Energy Monitor, LNG Prime, World Nuclear News, The Guardian. Généralistes, filtrés sur l'énergie : OilPrice.com, Le Figaro, Le Parisien, franceinfo, BFM, Libération, L'Express, 20 Minutes, Reporterre | flux du moment | — | titre, chapô et lien seulement ; certains articles des grands médias sont réservés aux abonnés. Le fil du site ne montre que les spécialisés ; tous comptent pour « les sujets qui font parler » |
 
-Le prix du gaz français (PEG, EEX) n'a pas de source gratuite : il n'est pas suivi.
+Le prix du gaz français (PEG) n'est pas suivi : aucun prix quotidien n'est à la fois gratuit et
+republiable. Le SDES publie une moyenne mensuelle sous licence ouverte (piste suivante, voir
+`docs/PLAN.md`).
 
 ### Choix techniques, et pourquoi
 
@@ -217,9 +224,12 @@ d'environnement.
 - Le point du jour décrit et explique ; il ne prévoit pas. Avec un modèle 8B, les explications
   causales restent fragiles (attribution d'un mouvement de prix à une actualité sans rapport) :
   un modèle plus gros (Mistral Small 24B, par exemple) est recommandé pour la mise en ligne.
-- Pas de prix du gaz publié : le TTF Yahoo n'est pas redistribuable et la licence de la série
-  de la Banque mondiale n'est pas confirmée. Les stockages de gaz, eux, sont publiés.
-- Limites de l'assistant public en mémoire : elles repartent de zéro au redémarrage du site.
+- Prix du gaz publié en **moyenne mensuelle** seulement (Insee, avec un mois de décalage) : il
+  n'existe pas de prix quotidien du gaz à la fois gratuit et republiable. Le TTF Yahoo
+  (quotidien) reste réservé à l'usage local.
+- « Les sujets qui font parler » : regroupement par mots des titres, sans modèle de langage.
+  Deux sujets voisins (deux annonces nucléaires du même discours) peuvent être fusionnés.
+- Limites et cache de l'assistant public en mémoire : ils repartent de zéro au redémarrage du site.
 
 Mise en ligne : [DEPLOYMENT.md](DEPLOYMENT.md) (`docker-compose.prod.yml`, `deploy/Caddyfile`).
 La suite ( nouvelles sources, périodes au choix sur les graphiques,

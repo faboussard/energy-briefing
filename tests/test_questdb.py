@@ -4,6 +4,7 @@ Sur un QuestDB jetable (voir conftest.py). Docker et l'image questdb/questdb:10.
 """
 
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -11,7 +12,15 @@ from conftest import price_rows, wait_applied, write
 
 from energy_briefing import db, ingest, migrations
 
-TABLES = {"power_prices", "gas_prices", "gas_storage", "news", "briefings", "ingest_runs"}
+TABLES = {
+    "power_prices",
+    "gas_prices",
+    "gas_prices_monthly",
+    "gas_storage",
+    "news",
+    "briefings",
+    "ingest_runs",
+}
 
 
 def table_names() -> set[str]:
@@ -38,7 +47,7 @@ def test_migrations_on_a_database_created_before_migrations(qdb):
     db.query("DROP TABLE ingest_runs", admin=True)
     write("power_prices", price_rows("FR", datetime(2026, 1, 1, tzinfo=UTC), [50.0]), ("zone",))
 
-    assert db.migrate() == [1, 2]
+    assert db.migrate() == [m[0] for m in migrations.MIGRATIONS]  # toutes rejouées
     assert "ingest_runs" in table_names()
     assert db.query("SELECT count() n FROM power_prices")[0]["n"] == 1  # données conservées
 
@@ -141,6 +150,10 @@ def test_server_side_query_timeout(qdb, override):
 # --- Journal d'ingestion ------------------------------------------------------------------
 
 
+def insee_offline(since=None):
+    return ingest.insee.parse((Path(__file__).parent / "fixtures" / "insee_ttf.xml").read_bytes())
+
+
 def fake_power(zone, first, last):
     return price_rows(zone, datetime(first.year, first.month, first.day, tzinfo=UTC), [50.0] * 24)
 
@@ -162,6 +175,7 @@ def test_ingest_run_records_every_step(qdb, monkeypatch, override):
         "summary": "Résumé",
     }
     monkeypatch.setattr(ingest.news, "fetch", lambda: ([news_row], ["Flux B : 403"]))
+    monkeypatch.setattr(ingest.insee, "fetch", insee_offline)
 
     journal = ingest.run(days=3, today=date(2026, 12, 8))
     wait_applied()
@@ -172,7 +186,7 @@ def test_ingest_run_records_every_step(qdb, monkeypatch, override):
         "FROM ingest_runs ORDER BY ts"
     )
     by_dataset = {r["dataset"]: r for r in rows}
-    assert list(by_dataset) == ["power_FR", "power_DE", "ttf", "storage_FR", "news"]
+    assert list(by_dataset) == ["power_FR", "power_DE", "ttf", "ttf_monthly", "storage_FR", "news"]
     assert {r["command"] for r in rows} == {"ingest"}
 
     power = by_dataset["power_FR"]
@@ -189,6 +203,7 @@ def test_ingest_run_records_every_step(qdb, monkeypatch, override):
         "Flux B : 403",
     )
     assert db.query("SELECT count() n FROM power_prices")[0]["n"] == 48  # FR et DE
+    assert by_dataset["ttf_monthly"]["rows_written"] == 3  # fixture Insee : 3 mois + 1 vide
 
 
 def test_ingest_uses_the_paris_date(qdb, monkeypatch):
@@ -198,6 +213,7 @@ def test_ingest_uses_the_paris_date(qdb, monkeypatch):
     monkeypatch.setattr(ingest.energy_charts, "fetch", lambda z, a, b: asked.append(b) or [])
     monkeypatch.setattr(ingest.yahoo_ttf, "fetch", lambda a, b: [])
     monkeypatch.setattr(ingest.news, "fetch", lambda: ([], []))
+    monkeypatch.setattr(ingest.insee, "fetch", insee_offline)
     ingest.run(days=1)
     assert asked == [date(2026, 12, 9), date(2026, 12, 9)]  # demain, pour FR et DE
 
@@ -212,6 +228,7 @@ def test_backfill_continues_after_a_failed_chunk(qdb, monkeypatch, override):
 
     monkeypatch.setattr(ingest.energy_charts, "fetch", flaky)
     monkeypatch.setattr(ingest.yahoo_ttf, "fetch", lambda a, b: [])
+    monkeypatch.setattr(ingest.insee, "fetch", insee_offline)
     journal = ingest.backfill(date(2015, 1, 1), today=date(2017, 6, 30), log=None)
     wait_applied()
 

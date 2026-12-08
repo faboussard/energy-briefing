@@ -46,11 +46,24 @@ def test_number_format_change_is_not_a_fact_change(model):
 
 def test_prompt_does_not_mention_ttf_when_unpublished(monkeypatch):
     object.__setattr__(briefing.settings, "publish_ttf", False)
-    prompt = briefing.system_prompt()
+    prompt = briefing.system_prompt(gas_monthly=False)
     assert "TTF" not in prompt and "n'en parle pas" in prompt
 
 
+def test_prompt_presents_insee_ttf_as_a_monthly_average():
+    object.__setattr__(briefing.settings, "publish_ttf", False)
+    prompt = briefing.system_prompt(gas_monthly=True)
+    assert "moyenne mensuelle du TTF" in prompt and "jamais comme un prix du jour" in prompt
+    assert "n'en parle pas du tout" not in prompt and "non officielle" not in prompt
+
+
 def test_prompt_names_gas_storage_and_drops_empty_gas():
-    snapshot = {"date": "2026-12-08", "power": [], "gas": {}, "storage": [{"country": "FR"}]}
+    snapshot = {
+        "date": "2026-12-08",
+        "power": [],
+        "gas": {},
+        "gas_monthly": {},
+        "storage": [{"country": "FR"}],
+    }
     prompt = briefing.build_prompt(snapshot)
-    assert '"gas_storage"' in prompt and '"gas"' not in prompt
+    assert '"gas_storage"' in prompt and '"gas"' not in prompt and "gas_monthly" not in prompt

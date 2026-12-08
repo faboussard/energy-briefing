@@ -11,6 +11,7 @@ from conftest import price_rows, wait_applied, write
 from fastapi.testclient import TestClient
 
 from energy_briefing import backup, briefing, chat, db
+from energy_briefing.answercache import AnswerCache, normalize
 from energy_briefing.llm import LLMUnavailable
 from energy_briefing.ratelimit import ChatLimiter, Limited
 from energy_briefing.web import app as web
@@ -79,6 +80,8 @@ def test_one_question_at_a_time_per_ip_and_global_concurrency():
 @pytest.fixture
 def chat_client(monkeypatch):
     monkeypatch.setattr(web, "limiter", limiter(Clock(), per_ip=2))
+    monkeypatch.setattr(web, "answers", AnswerCache(ttl_s=0))  # pas de cache, sauf test dédié
+    monkeypatch.setattr(web, "_data_version", lambda: "2026-12-08|v1")
     return TestClient(web.app)
 
 
@@ -116,6 +119,57 @@ def test_slow_answer_times_out(chat_client, monkeypatch, override):
 
     monkeypatch.setattr(web.bot, "ask", slow)
     assert chat_client.post("/api/chat", json=QUESTION).status_code == 504
+
+
+def test_frequent_question_is_served_from_cache_without_quota(chat_client, monkeypatch):
+    monkeypatch.setattr(web, "answers", AnswerCache(ttl_s=3600))
+    monkeypatch.setattr(web, "limiter", limiter(Clock(), per_ip=3))
+    calls = []
+
+    async def answer(history):
+        calls.append(history)
+        return {
+            "answer": "**214,2 €/MWh**",
+            "tools": [{"tool": "market_snapshot", "is_error": False}],
+        }
+
+    monkeypatch.setattr(web.bot, "ask", answer)
+    same = {"messages": [{"role": "user", "content": "  prix de DEMAIN "}]}
+    first = chat_client.post("/api/chat", json=QUESTION).json()
+    # Quota de 3 par heure : sans cache, la 4e question serait refusée.
+    for _ in range(4):
+        again = chat_client.post("/api/chat", json=same).json()
+        assert again["cached"] is True and again["html"] == first["html"]
+    assert len(calls) == 1 and first["cached"] is False
+
+    # Une question de suivi dépend de la conversation : jamais servie depuis le cache.
+    follow_up = {
+        "messages": [
+            *QUESTION["messages"],
+            {"role": "assistant", "content": "214,2 €/MWh"},
+            {"role": "user", "content": "Prix de demain ?"},
+        ]
+    }
+    assert chat_client.post("/api/chat", json=follow_up).json()["cached"] is False
+
+    # Nouvelles données (prix de demain chargés) : nouvelle réponse.
+    monkeypatch.setattr(web, "_data_version", lambda: "2026-12-08|v2")
+    assert chat_client.post("/api/chat", json=QUESTION).json()["cached"] is False
+    assert len(calls) == 3
+
+
+def test_answer_cache_expires_and_evicts():
+    clock = Clock()
+    cache = AnswerCache(ttl_s=60, max_entries=2, clock=clock)
+    keys = [AnswerCache.key([{"role": "user", "content": q}], "v") for q in "abc"]
+    for k in keys[:2]:
+        cache.put(k, {"answer": k[1]})
+    clock.now = 61
+    assert cache.get(keys[0]) is None  # expirée
+    cache.put(keys[0], {"answer": "a"})
+    cache.put(keys[2], {"answer": "c"})  # 3 entrées pour 2 places : la plus ancienne sort
+    assert cache.get(keys[1]) is None and cache.get(keys[2]) == {"answer": "c"}
+    assert normalize("Quel est le prix du gaz ?") == normalize("quel est le PRIX du gaz")
 
 
 def test_chat_can_be_disabled(chat_client, override):
@@ -222,3 +276,65 @@ def test_mcp_server_gets_database_settings_but_no_api_keys(monkeypatch):
     assert env["QDB_HOST"] == "questdb" and env["QDB_READONLY_PASSWORD"] == "secret"
     assert "LLM_API_KEY" not in env and "AGSI_API_KEY" not in env
     assert "PATH" in env
+
+
+def test_answer_without_tool_is_not_cached(chat_client, monkeypatch):
+    monkeypatch.setattr(web, "answers", AnswerCache(ttl_s=3600))
+
+    async def answer(history):
+        return {"answer": "Le TTF est le marché du gaz néerlandais.", "tools": []}
+
+    monkeypatch.setattr(web.bot, "ask", answer)
+    for _ in range(2):
+        assert chat_client.post("/api/chat", json=QUESTION).json()["cached"] is False
+
+
+# --- Garde-fou : pas de chiffre sans outil (modèle simulé) ---------------------------------
+
+
+def scripted_bot(replies):
+    """Bot dont le « modèle » renvoie les messages prévus, et dont les outils répondent ok."""
+    bot = chat.EnergyBot()
+    bot.tools = [{"type": "function", "function": {"name": "gas_monthly_prices"}}]
+    sent = []
+
+    async def fake_chat(messages):
+        sent.append(list(messages))
+        return replies.pop(0)
+
+    async def fake_tool(name, arguments):
+        return '{"latest": {"month": "octobre 2026", "avg_eur_mwh": 86.8}}', False
+
+    bot._chat, bot._call_tool = fake_chat, fake_tool
+    return bot, sent
+
+
+TOOL_CALL = {
+    "content": None,
+    "tool_calls": [{"id": "1", "function": {"name": "gas_monthly_prices", "arguments": "{}"}}],
+}
+
+
+def test_figure_without_tool_call_is_sent_back_to_the_model():
+    bot, sent = scripted_bot(
+        [
+            {"content": "Le gaz vaut 65,2 €/MWh en novembre 2026."},  # inventé, sans outil
+            TOOL_CALL,
+            {"content": "En octobre 2026, le TTF a valu en moyenne 86,8 €/MWh (Insee)."},
+        ]
+    )
+    result = asyncio.run(bot.ask([{"role": "user", "content": "Prix du gaz ?"}]))
+    assert "86,8" in result["answer"] and "65,2" not in result["answer"]
+    assert sent[1][-1]["content"] == chat.UNGROUNDED
+
+
+def test_repeated_ungrounded_figures_are_never_shown():
+    bot, _ = scripted_bot([{"content": "65,2 €/MWh."}, {"content": "Environ 65 €/MWh."}])
+    result = asyncio.run(bot.ask([{"role": "user", "content": "Prix du gaz ?"}]))
+    assert result["answer"] == chat.NOT_FOUND
+
+
+def test_answer_without_figures_needs_no_tool():
+    bot, sent = scripted_bot([{"content": "Le TTF est le marché de gros du gaz aux Pays-Bas."}])
+    result = asyncio.run(bot.ask([{"role": "user", "content": "C'est quoi le TTF ?"}]))
+    assert result["answer"].startswith("Le TTF") and len(sent) == 1

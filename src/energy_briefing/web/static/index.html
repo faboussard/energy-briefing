@@ -141,6 +141,7 @@
   .news a { font-size: 14.5px; font-weight: 500; line-height: 1.4; text-decoration: none; display: block; }
   .news a:hover { text-decoration: underline; text-underline-offset: 3px; }
   .news .src { font-size: 12px; color: var(--ink-3); margin-top: 4px; }
+  .top-stories .count { font: 500 11px var(--mono); color: var(--ink-2); margin-right: 6px; }
   .news .lang { font: 500 10.5px var(--mono); color: var(--ink-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; margin-right: 6px; }
 
   /* ---------- Graphiques ---------- */
@@ -148,6 +149,7 @@
   .section-head h2 { font-size: 24px; letter-spacing: -.025em; font-weight: 600; margin: 0; }
   .section-head p { color: var(--ink-3); font-size: 13px; margin: 0; }
   .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .charts .wide { grid-column: 1 / -1; }
   figure.chart { margin: 0; min-width: 0; padding: 20px; }
   figure.chart h3 { font-size: 15px; font-weight: 600; margin: 0 0 2px; letter-spacing: -.01em; }
   figure.chart .sub { font-size: 13px; color: var(--ink-3); margin: 0 0 10px; }
@@ -283,6 +285,10 @@
         <div class="suggestions" id="suggestions"></div>
         <button class="btn" type="button" data-open-chat>Ouvrir l'assistant</button>
       </section>
+      <section class="news-card card" id="top-stories-card">
+        <span class="label">Les sujets qui font parler · 7 jours</span>
+        <ol class="news top-stories" id="top-stories"></ol>
+      </section>
       <section class="news-card card">
         <span class="label">Fil d'actualité</span>
         <ul class="news" id="news"></ul>
@@ -318,11 +324,12 @@
   <div class="charts">
     <figure class="chart card" id="chart-history-power"></figure>
     <figure class="chart card" id="chart-history-storage"></figure>
+    <figure class="chart card wide" id="chart-history-gas"></figure>
   </div>
 
   <footer>
     <p><strong>Sources.</strong> Prix day-ahead de l'électricité : Bundesnetzagentur | SMARD.de via Energy-Charts (CC BY 4.0) ou ENTSO-E Transparency Platform.
-      Stockages de gaz : GIE AGSI+. Actualités : flux RSS gratuits (Connaissance des Énergies, Révolution Énergétique, L'EnerGeek, Clean Energy Wire, Energy Monitor, LNG Prime, OilPrice.com, World Nuclear News, The Guardian), avec liens vers les articles d'origine.</p>
+      Stockages de gaz : GIE AGSI+. Prix du gaz : TTF, moyenne mensuelle (ICE Futures Europe), Insee, série 010767333, Licence Ouverte 2.0. Actualités : flux RSS gratuits de médias spécialisés (Connaissance des Énergies, Révolution Énergétique, L'EnerGeek, Clean Energy Wire, Energy Monitor, LNG Prime, OilPrice.com, World Nuclear News, The Guardian) et de grands médias, filtrés sur l'énergie (Le Monde, Le Figaro, Le Parisien, franceinfo, BFM, Libération, L'Express, 20 Minutes, Reporterre), avec liens vers les articles d'origine, dont certains sont réservés aux abonnés.</p>
     <p>Le point du jour et les réponses de l'assistant sont générés par un modèle de langage à partir de chiffres calculés en SQL sur QuestDB. Ils ne constituent ni une prévision ni un conseil en investissement.</p>
   </footer>
 </div>
@@ -360,9 +367,9 @@ const ZONE_NAMES = { FR: "France", DE: "Allemagne", EU: "Union européenne" };
 const COLORS = { FR: "var(--fr)", DE: "var(--de)", EU: "var(--eu)", GAS: "var(--gas)" };
 const SUGGESTIONS = [
   "Quel est le prix de l'électricité demain en France ?",
-  "Quelles sont les dernières actualités sur le gaz ?",
+  "Combien coûte le gaz en ce moment ?",
   "Où en sont les stockages de gaz par rapport à l'an dernier ?",
-  "Le prix de l'électricité est-il plus haut qu'il y a un an ?",
+  "Quels sujets font le plus parler dans l'énergie cette semaine ?",
 ];
 const nf1 = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 const nf0 = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
@@ -425,6 +432,12 @@ function renderTiles(s) {
     box.append(tile("Gaz TTF", frDate(s.gas.last_session), COLORS.GAS, nf1.format(s.gas.last_close), "€/MWh",
                     { value: s.gas.change_vs_previous_pct, unit: " %", label: "sur la séance" }));
   }
+  // Prix du gaz publiable : la moyenne mensuelle de l'Insee, présentée comme telle.
+  const gm = s.gas_monthly;
+  if (gm && gm.avg_eur_mwh != null) {
+    box.append(tile("Gaz TTF", `moy. ${gm.month}`, COLORS.GAS, nf1.format(gm.avg_eur_mwh), "€/MWh",
+                    { value: gm.change_vs_previous_month_pct, unit: " %", label: "sur un mois" }));
+  }
   // Deux stockages suffisent en tête de page : la France et l'agrégat européen.
   for (const st of s.storage.filter((x) => x.country === "FR" || x.country === "EU")) {
     box.append(tile(`Stockages ${st.country === "EU" ? "UE" : st.country}`, frDate(st.gas_day), null,
@@ -470,6 +483,20 @@ function renderNews(items) {
     if (n.lang && n.lang !== "fr") src.prepend(el("span", { class: "lang" }, n.lang.toUpperCase()));
     li.append(el("a", { href: safeUrl(n.link), target: "_blank", rel: "noopener", lang: n.lang || "fr" }, n.title), src);
     ul.append(li);
+  }
+}
+
+// Sujets repris par plusieurs médias : le nombre de médias mesure le « bruit ».
+function renderTopStories(stories) {
+  const list = document.getElementById("top-stories");
+  list.replaceChildren();
+  if (!stories.length) { document.getElementById("top-stories-card").remove(); return; }
+  for (const s of stories.slice(0, 5)) {
+    const li = el("li");
+    const src = el("div", { class: "src" }, s.sources.join(", "));
+    src.prepend(el("span", { class: "count" }, `${s.media_count} médias`));
+    li.append(el("a", { href: safeUrl(s.link), target: "_blank", rel: "noopener" }, s.title), src);
+    list.append(li);
   }
 }
 
@@ -833,6 +860,7 @@ async function main() {
   await Promise.all([
     section("tiles", async () => renderTiles(await getJSON("/api/snapshot"))),
     section("briefing", async () => renderBriefing(await getJSON("/api/briefing"))),
+    section("top-stories", async () => renderTopStories(await getJSON("/api/top-stories"))),
     section("news", async () => renderNews(await getJSON("/api/news"))),
     section("chart-compare", () => initCompare(config.compare_metrics)),
     section("chart-intraday", async () => {
@@ -878,6 +906,17 @@ async function main() {
       xFormat: year, xLong: (d) => `semaine du ${frDate(d, { day: "numeric", month: "long", year: "numeric" })}`,
       unit: "%", gapDays: 14, yearTicks: true,
     })),
+    section("chart-history-gas", async () => {
+      const h = await history;
+      if (!h.gas.TTF.length) throw new Error("aucun prix mensuel du gaz");
+      draw("chart-history-gas", {
+        title: "Prix moyen mensuel du gaz (TTF)",
+        subtitle: `Marché de gros européen, €/MWh, depuis avril 2015 · Source : Insee` +
+          (h.gas_updated ? `, mise à jour du ${frDate(h.gas_updated, { day: "numeric", month: "long", year: "numeric" })}` : ""),
+        series: [{ name: "Gaz TTF", short: "TTF", color: COLORS.GAS, points: h.gas.TTF }],
+        xFormat: year, xLong: monthYear, unit: "€/MWh", gapDays: 40, yearTicks: true,
+      });
+    }),
   ]);
 }
 main();
