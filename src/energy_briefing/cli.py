@@ -1,0 +1,62 @@
+"""Ligne de commande : uv run energy <commande>.
+
+ingest   charge les données de marché et les actualités dans QuestDB
+brief    rédige le point du jour avec le modèle de langage
+daily    ingest puis brief (la tâche planifiée chaque matin)
+mcp      lance le serveur MCP (stdio, ou HTTP avec --http pour Open WebUI)
+web      lance la page web
+"""
+
+import argparse
+from datetime import date
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        prog="energy", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("ingest", help="charger les données dans QuestDB")
+    p.add_argument("--days", type=int, default=10, help="historique à (re)charger, en jours")
+
+    p = sub.add_parser("brief", help="rédiger le point du jour")
+    p.add_argument("--day", type=date.fromisoformat, help="AAAA-MM-JJ (défaut : aujourd'hui)")
+    p.add_argument(
+        "--dry-run", action="store_true", help="afficher le prompt, sans appel au modèle"
+    )
+
+    p = sub.add_parser("daily", help="ingest + brief")
+    p.add_argument("--days", type=int, default=10)
+
+    p = sub.add_parser("mcp", help="serveur MCP")
+    p.add_argument("--http", action="store_true", help="transport HTTP (Open WebUI)")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8001)
+
+    p = sub.add_parser("web", help="page web")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
+
+    args = parser.parse_args()
+
+    if args.command in ("ingest", "daily"):
+        from energy_briefing import ingest
+
+        for step, result in ingest.run(days=args.days).items():
+            print(f"{step:<22} {result}")
+    if args.command in ("brief", "daily"):
+        from energy_briefing import briefing
+
+        result = briefing.generate(getattr(args, "day", None), getattr(args, "dry_run", False))
+        print(result["content"])
+        if result["model"]:
+            print(f"\n— enregistré dans QuestDB ({result['model']})")
+    elif args.command == "mcp":
+        from energy_briefing import mcp_server
+
+        mcp_server.run(http=args.http, host=args.host, port=args.port)
+    elif args.command == "web":
+        import uvicorn
+
+        uvicorn.run("energy_briefing.web.app:app", host=args.host, port=args.port)

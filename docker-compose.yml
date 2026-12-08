@@ -1,0 +1,90 @@
+# Infrastructure locale.
+#   docker compose up -d                  -> QuestDB seul (le reste tourne avec uv sur la machine)
+#   docker compose --profile full up -d   -> + Ollama (modèle local, GPU), serveur MCP, page web,
+#                                            Open WebUI (chat)
+#
+# Tous les ports sont liés à 127.0.0.1 : rien n'est exposé sur le réseau.
+
+services:
+  questdb:
+    image: questdb/questdb:10.2.0
+    ports:
+      - "127.0.0.1:9000:9000" # console web + API HTTP + ingestion ILP/HTTP
+      - "127.0.0.1:8812:8812" # protocole PostgreSQL (requêtes SQL)
+    environment:
+      # Utilisateur en lecture seule, utilisé par le serveur MCP :
+      # même si un modèle tentait un INSERT ou un DROP, QuestDB le refuserait.
+      QDB_PG_READONLY_USER_ENABLED: "true"
+      QDB_PG_READONLY_USER: ${QDB_READONLY_USER:-reader}
+      QDB_PG_READONLY_PASSWORD: ${QDB_READONLY_PASSWORD:-reader}
+      QDB_TELEMETRY_ENABLED: "false"
+    volumes:
+      - questdb-data:/var/lib/questdb
+    restart: unless-stopped
+
+  ollama:
+    profiles: [full]
+    image: ollama/ollama:0.40.17
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  mcp:
+    # Serveur MCP en HTTP, joignable par Open WebUI à l'adresse http://mcp:8001/mcp.
+    # Lecture seule : il se connecte à QuestDB avec l'utilisateur reader.
+    profiles: [full]
+    build: .
+    environment:
+      QDB_HOST: questdb
+      QDB_READONLY_USER: ${QDB_READONLY_USER:-reader}
+      QDB_READONLY_PASSWORD: ${QDB_READONLY_PASSWORD:-reader}
+    ports:
+      - "127.0.0.1:8001:8001"
+    depends_on:
+      - questdb
+    restart: unless-stopped
+
+  web:
+    # La page « Le Point Énergie », même image que le serveur MCP, en lecture seule.
+    profiles: [full]
+    build: .
+    command: ["uv", "run", "--no-sync", "energy", "web", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      QDB_HOST: questdb
+      QDB_READONLY_USER: ${QDB_READONLY_USER:-reader}
+      QDB_READONLY_PASSWORD: ${QDB_READONLY_PASSWORD:-reader}
+      CHAT_URL: http://127.0.0.1:3000
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      - questdb
+    restart: unless-stopped
+
+  open-webui:
+    profiles: [full]
+    image: ghcr.io/open-webui/open-webui:v0.13.4
+    ports:
+      - "127.0.0.1:3000:8080"
+    environment:
+      OLLAMA_BASE_URL: http://ollama:11434
+      ENABLE_OPENAI_API: "false"
+    volumes:
+      - open-webui-data:/app/backend/data
+    depends_on:
+      - ollama
+      - mcp
+    restart: unless-stopped
+
+volumes:
+  questdb-data:
+  ollama-models:
+  open-webui-data:

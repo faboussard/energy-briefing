@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel>
+    <title>Connaissance des Énergies</title>
+    <link>https://www.connaissancedesenergies.org/</link>
+    <atom:link href="https://www.connaissancedesenergies.org/rss.xml" rel="self" type="application/rss+xml" />
+    <description>Média pédagogique indépendant sur les énergies — actualités, tribunes d'experts, fiches pédagogiques, idées reçues.</description>
+    <language>fr-FR</language>
+    <lastBuildDate>Tue, 08 Dec 2026 14:06:51 +0000</lastBuildDate>
+    <generator>Selectra CMS</generator>
+        <item>
+        <title>Deux visions de notre futur énergétique en 2050</title>
+        <link>https://www.connaissancedesenergies.org/tribune/christian-de-perthuis/deux-visions-de-notre-futur-energetique-en-2050</link>
+        <guid isPermaLink="true">https://www.connaissancedesenergies.org/tribune/christian-de-perthuis/deux-visions-de-notre-futur-energetique-en-2050</guid>
+                <pubDate>Fri, 04 Dec 2026 00:00:00 +0000</pubDate>
+                        <description><![CDATA[À quelques jours d’intervalle, RTE, l’opérateur de transport d’électricité sur l’Hexagone, et l’association négaWatt viennent d’actualiser leurs scénarios énergétiques à l’horizon 2050. Dans les deux cas, il faut saluer la qualité de ce travail prospectif qui tombe à point nommé pour éclairer les débats énergétiques à quelques mois des élections présidentielles.]]></description>
+                        <dc:creator><![CDATA[christian-de-perthuis]]></dc:creator>
+                        <enclosure url="https://images.connaissancedesenergies.org/articles/image-article/centrale-tricastin-eoliennes-1200.webp" type="image/webp" />
+            </item>
+<item>
+        <title>Électrifier avec trois convictions</title>
+        <link>https://www.connaissancedesenergies.org/tribune-actualite-energies/electrifier-avec-trois-convictions</link>
+        <guid isPermaLink="true">https://www.connaissancedesenergies.org/tribune-actualite-energies/electrifier-avec-trois-convictions</guid>
+                <pubDate>Thu, 03 Dec 2026 00:00:00 +0000</pubDate>
+                        <description><![CDATA[Pour mener à bien le challenge de la transition énergétique et de l’électrification, il est impératif d’avancer avec trois convictions.]]></description>
+                        <dc:creator><![CDATA[gery-lecerf]]></dc:creator>
+                        <enclosure url="https://images.connaissancedesenergies.org/articles/prises-position/tribune-gery-lecerf.webp" type="image/webp" />
+            </item>
+<item>
+        <title>Électricité : RTE actualise ses trajectoires et appelle à « des inflexions rapides dans les toutes prochaines années »</title>
+        <link>https://www.connaissancedesenergies.org/systeme-electrique-rte-actualise-ses-trajectoires-avec-un-changement-significatif-cote-production</link>
+        <guid isPermaLink="true">https://www.connaissancedesenergies.org/systeme-electrique-rte-actualise-ses-trajectoires-avec-un-changement-significatif-cote-production</guid>
+                <pubDate>Wed, 02 Dec 2026 00:00:00 +0000</pubDate>
+                        <description><![CDATA[RTE a présenté ce 2 décembre la première partie de son travail d’actualisation des « Futurs énergétiques 2050 », grand document de prospective publié fin 2021. Le gestionnaire du réseau de transport d’électricité y renouvelle son appel à accélérer l’électrification des usages, tout en adressant un message rassurant concernant la production.]]></description>
+                        <dc:creator><![CDATA[mael-dancette]]></dc:creator>
+                        <enclosure url="https://images.connaissancedesenergies.org/articles/image-article/reseau-electrique-et-nucleaire.webp" type="image/webp" />
+            </item>
+</channel>
+</rss>

@@ -1,0 +1,148 @@
+"""Serveur MCP : donne à un modèle l'accès en lecture seule aux données de marché.
+
+Deux familles d'outils :
+- des outils « métier » prêts à l'emploi (market_snapshot, power_history, search_news,
+  latest_briefing) : un petit modèle local s'en sert bien mieux que du SQL libre ;
+- des outils SQL génériques (list_tables, describe_table, run_query) pour les questions
+  imprévues.
+
+Sécurité : toutes les requêtes passent par l'utilisateur QuestDB en lecture seule.
+Même si le modèle écrivait un DROP TABLE, c'est la base qui le refuserait.
+
+Transports :
+- stdio (défaut) pour Claude Code / Claude Desktop, qui lancent le serveur eux-mêmes ;
+- HTTP (streamable-http) pour Open WebUI, qui se connecte à une URL.
+"""
+
+import json
+from datetime import date
+
+import psycopg
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
+
+from energy_briefing import briefing, db, facts
+
+MAX_ROWS = 200
+
+INSTRUCTIONS = """\
+Données de marché de l'énergie (Europe), stockées dans QuestDB et mises à jour chaque jour.
+Commence par market_snapshot pour une vue d'ensemble, latest_briefing pour le point du jour.
+Tables : power_prices (prix day-ahead électricité, €/MWh, pas de 15 min, par zone FR/DE),
+gas_prices (TTF, clôture quotidienne, €/MWh, indicatif), gas_storage (remplissage des
+stockages de gaz, %), news (actualités), briefings (points du jour rédigés).
+Les horodatages sont en UTC ; les journées de marché sont celles de Paris."""
+
+mcp = MCPServer("energie-marches", instructions=INSTRUCTIONS)
+
+
+def _json(value) -> dict:
+    # default=str : convertit les dates et timestamps en texte lisible par le modèle
+    return json.loads(json.dumps(value, default=str, ensure_ascii=False))
+
+
+@mcp.tool()
+def market_snapshot(day: str | None = None) -> dict:
+    """Vue d'ensemble d'une journée : prix électricité (moyenne, min, max, demain si publié,
+    variations), dernier prix TTF, stockages de gaz et actualités des dernières 48 h.
+
+    day : date AAAA-MM-JJ (par défaut aujourd'hui, heure de Paris).
+    """
+    return _json(facts.snapshot(date.fromisoformat(day) if day else None))
+
+
+@mcp.tool()
+def power_history(zone: str = "FR", days: int = 30) -> dict:
+    """Prix day-ahead journaliers (moyenne, min, max en €/MWh) d'une zone sur N jours.
+
+    zone : FR ou DE. days : 1 à 365.
+    """
+    days = max(1, min(days, 365))
+    return _json({"zone": zone.upper(), "daily": facts.daily_power(zone.upper(), days)})
+
+
+@mcp.tool()
+def search_news(keyword: str = "", days: int = 7) -> dict:
+    """Actualités énergie récentes (titre, source, lien, résumé), filtrables par mot-clé.
+
+    Exemples de mots-clés : nucléaire, gaz, éolien, EDF, stockage, Norvège.
+    """
+    days = max(1, min(days, 90))
+    return _json({"articles": facts.recent_news(hours=24 * days, limit=30, keyword=keyword)})
+
+
+@mcp.tool()
+def latest_briefing(day: str | None = None) -> dict:
+    """Le point du jour rédigé (Markdown). day : AAAA-MM-JJ, par défaut le plus récent."""
+    result = briefing.latest(date.fromisoformat(day) if day else None)
+    if result is None:
+        raise ToolError("Aucun point du jour pour cette date.")
+    return _json(result)
+
+
+def _table_names() -> list[str]:
+    return [r["table_name"] for r in db.query("SELECT table_name FROM tables() ORDER BY 1")]
+
+
+@mcp.tool()
+def list_tables() -> dict:
+    """Liste les tables de la base QuestDB."""
+    return {"tables": _table_names()}
+
+
+@mcp.tool()
+def describe_table(table: str) -> dict:
+    """Colonnes et types d'une table. Exemple : table='power_prices'."""
+    # QuestDB n'accepte pas de paramètre lié dans table_columns(...) : on insère le nom
+    # dans la requête, mais seulement s'il figure dans la liste des tables (pas d'injection).
+    if table not in _table_names():
+        raise ToolError(f"Table inconnue : {table}. Appelle list_tables.")
+    return {"columns": db.query(f"SELECT \"column\", type FROM table_columns('{table}')")}
+
+
+@mcp.tool()
+def run_query(sql: str) -> dict:
+    """Exécute une requête SQL QuestDB en lecture seule et renvoie au plus 200 lignes.
+
+    Une seule requête SELECT. Syntaxe QuestDB utile :
+    - agrégat par jour : SELECT ts, avg(price_eur_mwh) FROM power_prices WHERE zone = 'FR'
+      SAMPLE BY 1d ALIGN TO CALENDAR TIME ZONE 'Europe/Paris'
+    - période : WHERE ts IN '2026-11' (un mois) ou ts >= dateadd('d', -7, now())
+    - dernière valeur par groupe : SELECT * FROM gas_storage LATEST ON ts PARTITION BY country
+    """
+    statement = sql.strip().rstrip(";").strip()
+    if ";" in statement:
+        raise ToolError("Une seule requête à la fois.")
+    with db.readonly_cursor() as cur:
+        try:
+            cur.execute(statement)
+        except psycopg.Error as exc:
+            # ToolError : le message part au modèle, qui peut corriger sa requête.
+            raise ToolError(str(exc).strip()) from exc
+        if cur.description is None:
+            raise ToolError("La requête ne renvoie pas de lignes.")
+        columns = [c.name for c in cur.description]
+        rows = cur.fetchmany(MAX_ROWS + 1)
+    return _json(
+        {
+            "columns": columns,
+            "rows": [list(r) for r in rows[:MAX_ROWS]],
+            "row_count": min(len(rows), MAX_ROWS),
+            "truncated": len(rows) > MAX_ROWS,
+        }
+    )
+
+
+def run(http: bool = False, host: str = "127.0.0.1", port: int = 8001) -> None:
+    if not http:
+        mcp.run()  # stdio
+        return
+    # Protection contre le DNS rebinding : on n'accepte que les noms d'hôte attendus.
+    # host.docker.internal / mcp : Open WebUI appelle le serveur depuis un conteneur.
+    security = TransportSecuritySettings(
+        allowed_hosts=[f"{h}:{port}" for h in ("127.0.0.1", "localhost", host, "mcp")]
+        + [f"host.docker.internal:{port}"],
+        allowed_origins=["http://127.0.0.1:3000", "http://localhost:3000"],
+    )
+    mcp.run(transport="streamable-http", host=host, port=port, transport_security=security)

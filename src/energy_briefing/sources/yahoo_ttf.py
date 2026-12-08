@@ -1,0 +1,51 @@
+"""Prix du gaz TTF via Yahoo Finance : source NON officielle, données indicatives.
+
+Le symbole TTF=F est le contrat « Dutch TTF Natural Gas » coté au NYMEX (CME), réglé
+financièrement sur le TTF. La référence du marché reste ICE Endex, dont les données sont
+payantes. Les conditions d'utilisation de Yahoo interdisent la redistribution :
+à garder pour un usage personnel ou une démo, avec la mention « indicatif ».
+"""
+
+from datetime import UTC, datetime, timedelta
+
+import httpx
+
+URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
+SOURCE = "yahoo (indicatif)"
+CONTRACT = "TTF front-month"
+
+
+def parse(payload: dict) -> list[dict]:
+    result = payload["chart"]["result"][0]
+    offset = timedelta(seconds=result["meta"].get("gmtoffset", 0))
+    quote = result["indicators"]["quote"][0]
+    rows = []
+    for i, seconds in enumerate(result.get("timestamp") or []):
+        if quote["close"][i] is None:  # jour sans cotation (week-end, séance en cours)
+            continue
+        # Horodatage = minuit UTC du jour de cotation, dans le fuseau de la bourse.
+        day = (datetime.fromtimestamp(seconds, UTC) + offset).date()
+        rows.append(
+            {
+                "ts": datetime(day.year, day.month, day.day, tzinfo=UTC),
+                "contract": CONTRACT,
+                "open": quote["open"][i],
+                "high": quote["high"][i],
+                "low": quote["low"][i],
+                "close": quote["close"][i],
+                "source": SOURCE,
+            }
+        )
+    return rows
+
+
+def fetch(days: int = 30, symbol: str = "TTF=F") -> list[dict]:
+    range_ = "5d" if days <= 5 else "1mo" if days <= 31 else "3mo" if days <= 92 else "1y"
+    response = httpx.get(
+        URL.format(symbol=symbol),
+        params={"range": range_, "interval": "1d"},
+        headers={"User-Agent": "Mozilla/5.0"},  # Yahoo refuse les clients sans User-Agent
+        timeout=30,
+    )
+    response.raise_for_status()
+    return parse(response.json())

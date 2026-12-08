@@ -1,0 +1,11 @@
+# À ajouter avec : crontab -e   (adapter le chemin du dépôt et de uv : which uv)
+# QuestDB et Ollama doivent tourner (docker compose --profile full up -d).
+
+REPO=/home/emip/fanny/energy-briefing
+UV=/home/emip/.local/bin/uv
+
+# 7 h : données de la veille + point du jour (les prix du jour sont connus depuis la veille)
+0 7 * * *    cd $REPO && $UV run energy daily >> $REPO/logs/daily.log 2>&1
+
+# 13 h 30 : prix day-ahead de demain, publiés vers 13 h (heure de Paris)
+30 13 * * *  cd $REPO && $UV run energy ingest --days 2 >> $REPO/logs/ingest.log 2>&1
