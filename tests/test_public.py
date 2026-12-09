@@ -202,6 +202,14 @@ def test_healthz(qdb):
     assert client.get("/healthz").json()["last_power_price"] == "2026-12-08T23:00:00"
 
 
+def test_head_requests_for_monitoring(qdb):
+    """Les outils de surveillance envoient HEAD : 200 sans corps, et non 405."""
+    client = TestClient(web.app)
+    for path in ("/", "/healthz"):
+        response = client.head(path)
+        assert response.status_code == 200 and response.content == b""
+
+
 def test_healthz_on_a_new_database_without_tables(qdb):
     """Premier déploiement : tables pas encore créées, le site doit quand même démarrer."""
     for row in db.query("SELECT table_name FROM tables()", admin=True):

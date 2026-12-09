@@ -11,6 +11,8 @@ full et trend en % (trend = variation du taux de remplissage sur la journée).
 
 from datetime import UTC, date, datetime
 
+import httpx
+
 from energy_briefing.sources import http
 
 URL = "https://agsi.gie.eu/api"
@@ -51,9 +53,29 @@ def fetch(country: str, start: date, end: date, api_key: str) -> list[dict]:
         params["type"] = "eu"
     else:
         params["country"] = country
-    # L'API est parfois lente (l'Allemagne compte des dizaines de sites) : long délai.
-    response = http.get(
-        URL, params=params, headers={"x-key": api_key}, timeout=90, attempts=3, base_delay=5
-    )
-    response.raise_for_status()
-    return parse(response.json(), country)
+    # Pas de redirection suivie : httpx renverrait l'en-tête x-key (donc la clé) au nouveau
+    # serveur. L'API est parfois lente (l'Allemagne compte des dizaines de sites) : long délai.
+    try:
+        with httpx.Client(follow_redirects=False) as client:
+            response = http.get(
+                URL,
+                params=params,
+                headers={"x-key": api_key},
+                timeout=90,
+                attempts=3,
+                base_delay=5,
+                client=client,
+            )
+        response.raise_for_status()
+        return parse(response.json(), country)
+    except Exception as exc:
+        # Le message part dans le journal ingest_runs et les logs : jamais la clé.
+        # « from None » coupe aussi la trace de l'exception d'origine, qui la contient.
+        if api_key and api_key in str(exc):
+            raise RuntimeError(f"{type(exc).__name__} : {mask(str(exc), api_key)}") from None
+        raise
+
+
+def mask(text: str, secret: str) -> str:
+    """Remplace la clé par *** (une clé vide ne masque rien)."""
+    return text.replace(secret, "***") if secret else text

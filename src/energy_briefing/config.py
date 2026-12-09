@@ -53,6 +53,13 @@ class Settings:
     power_zones: tuple[str, ...] = field(
         default_factory=lambda: tuple(_env("POWER_ZONES", "FR,DE").split(","))
     )
+    # Flux RSS ignorés, par nom (sources/news.FEEDS), séparés par des virgules : ceux qui
+    # refusent l'adresse du VPS (403), pour ne pas marquer l'ingestion en échec partiel chaque jour.
+    news_skip_feeds: tuple[str, ...] = field(
+        default_factory=lambda: tuple(
+            name.strip() for name in _env("NEWS_SKIP_FEEDS").split(",") if name.strip()
+        )
+    )
     storage_countries: tuple[str, ...] = field(
         default_factory=lambda: tuple(_env("STORAGE_COUNTRIES", "FR,DE,EU").split(","))
     )

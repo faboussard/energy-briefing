@@ -110,7 +110,9 @@ class ChatRequest(BaseModel):
     messages: list[Message] = Field(min_length=1, max_length=20)
 
 
-@app.get("/")
+# HEAD (en-têtes sans corps) accepté sur l'accueil et /healthz : les outils de surveillance
+# (UptimeRobot...) s'en servent et prenaient le 405 pour une panne.
+@app.api_route("/", methods=["GET", "HEAD"])
 def index() -> FileResponse:
     return FileResponse(STATIC / "index.html")
 
@@ -134,7 +136,7 @@ def _last_power_ts():
     return rows[0]["ts"] if rows else None
 
 
-@app.get("/healthz")
+@app.api_route("/healthz", methods=["GET", "HEAD"])
 def healthz() -> dict:
     """État du site pour Docker et la surveillance : 503 si la base ne répond pas.
 

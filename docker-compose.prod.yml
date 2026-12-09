@@ -26,6 +26,7 @@ x-app-env: &app-env
   PUBLISH_TTF: "false" # TTF Yahoo non redistribuable : jamais en production
   POWER_ZONES: ${POWER_ZONES:-FR,DE}
   STORAGE_COUNTRIES: ${STORAGE_COUNTRIES:-FR,DE,EU}
+  NEWS_SKIP_FEEDS: ${NEWS_SKIP_FEEDS:-} # flux RSS refusés au VPS (403), par nom
 
 services:
   questdb:

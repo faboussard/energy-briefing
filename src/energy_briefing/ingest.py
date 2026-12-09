@@ -160,7 +160,7 @@ def run(days: int = 10, today: date | None = None, log=None) -> Journal:
         journal.step(f"storage_{country}", agsi.SOURCE, start, today, storage)
 
     def articles():
-        rows, errors = news.fetch()
+        rows, errors = news.fetch(skip=settings.news_skip_feeds)
         if not rows and errors:
             raise RuntimeError("; ".join(errors))
         return db.write_rows("news", rows, symbols=("source", "lang")), "; ".join(errors)

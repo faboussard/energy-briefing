@@ -174,7 +174,7 @@ def test_ingest_run_records_every_step(qdb, monkeypatch, override):
         "link": "https://example.org/a",
         "summary": "Résumé",
     }
-    monkeypatch.setattr(ingest.news, "fetch", lambda: ([news_row], ["Flux B : 403"]))
+    monkeypatch.setattr(ingest.news, "fetch", lambda skip: ([news_row], ["Flux B : 403"]))
     monkeypatch.setattr(ingest.insee, "fetch", insee_offline)
 
     journal = ingest.run(days=3, today=date(2026, 12, 8))

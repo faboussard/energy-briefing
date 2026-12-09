@@ -282,6 +282,7 @@ arrive si l'ingestion ou le point du jour de 7 h échoue, ou si le disque dépas
 | Journaux des tâches | `tail -f logs/daily.log` |
 | Mise à jour du code | `git pull` (ou `rsync` § 4), puis `docker compose -f docker-compose.prod.yml up -d --build` |
 | Couper l'assistant | `CHAT_ENABLED=false` dans `.env`, puis `up -d` |
+| Flux RSS refusé (403 dans le journal `news`) | ajouter son nom (celui de `sources/news.py`) à `NEWS_SKIP_FEEDS` dans `.env`, séparé par des virgules, puis `up -d` |
 | Console QuestDB | depuis le PC : `ssh -L 9001:127.0.0.1:9000 deploy@marche-data.fr`, puis http://127.0.0.1:9001 (identifiant `admin`, mot de passe `QDB_ADMIN_PASSWORD`) |
 
 Les journaux Docker sont au format JSON avec rotation (3 × 10 Mo par service).
@@ -302,6 +303,8 @@ Les journaux Docker sont au format JSON avec rotation (3 × 10 Mo par service).
 - Routes de données (`/api/...` sauf le chat) : résultat gardé 60 s en mémoire
   (`API_CACHE_TTL_S`), pour qu'un robot qui appelle le site en boucle ne charge pas la base.
 - Prix du gaz Yahoo : ni publié ni même téléchargé (`PUBLISH_TTF=false`).
+- Surveillance externe (UptimeRobot...) : `HEAD /` répond 200 (et non 405).
+- Clé AGSI : envoyée en en-tête, jamais suivie sur une redirection, masquée (`***`) dans les messages d'erreur du journal.
 - Images Docker à version fixe (`questdb:10.2.0`, `caddy:2.11.9-alpine`) : une mise à jour
   est un choix, pas une surprise. Pour monter de version : changer le numéro, puis
   `docker compose -f docker-compose.prod.yml up -d`.

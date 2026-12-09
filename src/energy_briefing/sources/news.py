@@ -30,14 +30,14 @@ FEEDS = [
     ("Le Monde – Énergies", "fr", "https://www.lemonde.fr/energies/rss_full.xml", False),
     ("Clean Energy Wire", "en", "https://www.cleanenergywire.org/rss.xml", False),
     ("Energy Monitor", "en", "https://www.energymonitor.ai/feed/", False),
-    ("LNG Prime", "en", "https://www.lngprime.com/feed/", False),
+    ("LNG Prime", "en", "https://lngprime.com/feed/", False),
     ("OilPrice.com", "en", "https://oilprice.com/rss/main", True),  # mêle marchés et énergie
     ("World Nuclear News", "en", "https://www.world-nuclear-news.org/rss", False),
     ("The Guardian – Energy", "en", "https://www.theguardian.com/environment/energy/rss", False),
     # Grands médias généralistes : filtrés sur l'énergie
     ("Le Figaro", "fr", "https://www.lefigaro.fr/rss/figaro_economie.xml", True),
     ("Le Parisien", "fr", "https://feeds.leparisien.fr/leparisien/rss/economie", True),
-    ("franceinfo", "fr", "https://www.francetvinfo.fr/economie.rss", True),
+    ("franceinfo", "fr", "https://www.franceinfo.fr/economie.rss", True),
     ("BFM", "fr", "https://www.bfmtv.com/rss/economie/", True),
     (
         "Libération",
@@ -55,6 +55,14 @@ FEEDS = [
 SPECIALIZED = tuple(name for name, _, _, general in FEEDS if not general)
 
 SOURCE = "rss"  # nom de la source dans le journal ingest_runs
+# On se présente honnêtement comme un lecteur RSS. Depuis une adresse de datacenter (VPS),
+# certains sites protégés (Cloudflare, DataDome) refusent quand même (403) : on ne contourne
+# pas leur protection, on retire ces flux en production avec NEWS_SKIP_FEEDS.
+HEADERS = {
+    "User-Agent": "PointEnergie/1.0 (lecteur RSS)",
+    "Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, "
+    "text/xml;q=0.8, */*;q=0.5",
+}
 MAX_PER_FEED = 25  # certains flux renvoient des centaines d'articles
 MAX_SUMMARY = 600
 
@@ -90,13 +98,20 @@ def parse(
     return rows
 
 
-def fetch(feeds: list[tuple[str, str, str, bool]] = FEEDS) -> tuple[list[dict], list[str]]:
-    """Renvoie (articles, erreurs) : un flux en panne ne bloque pas les autres."""
+def fetch(
+    feeds: list[tuple[str, str, str, bool]] = FEEDS, skip: tuple[str, ...] = ()
+) -> tuple[list[dict], list[str]]:
+    """Renvoie (articles, erreurs) : un flux en panne ne bloque pas les autres.
+
+    skip : noms de flux à ignorer (ceux qui refusent l'adresse du serveur).
+    """
     rows, errors = [], []
     for source, lang, url, energy_only in feeds:
+        if source in skip:
+            continue
         try:
             # 2 essais seulement : un flux en panne ne doit pas retarder les autres.
-            response = http.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=30, attempts=2)
+            response = http.get(url, headers=HEADERS, timeout=30, attempts=2)
             response.raise_for_status()
             rows.extend(parse(response.content, source, lang, energy_only))
         except httpx.HTTPError as exc:

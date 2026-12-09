@@ -7,6 +7,7 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
 import pytest
 
 from energy_briefing.sources import agsi, energy_charts, entsoe, news, yahoo_ttf
@@ -58,6 +59,38 @@ def test_agsi_converts_strings_to_numbers():
 def test_agsi_error_payload():
     with pytest.raises(RuntimeError, match="API key"):
         agsi.parse({"error": "access denied", "message": "Invalid or missing API key"}, "FR")
+
+
+def test_agsi_key_never_in_error_message_nor_sent_on_redirect(monkeypatch):
+    key = "SECRET-AGSI-KEY"
+    seen = {}
+
+    def fake_get(url, *, headers, client, **kwargs):
+        seen["follow_redirects"] = client.follow_redirects
+        request = httpx.Request("GET", f"{url}?x-key={headers['x-key']}")
+        raise httpx.ConnectError(f"échec vers {request.url}", request=request)
+
+    monkeypatch.setattr(agsi.http, "get", fake_get)
+    with pytest.raises(RuntimeError) as error:
+        agsi.fetch("FR", datetime(2026, 12, 1).date(), datetime(2026, 12, 8).date(), key)
+    assert key not in str(error.value) and "***" in str(error.value)
+    assert error.value.__cause__ is None and error.value.__suppress_context__
+    assert seen["follow_redirects"] is False
+
+
+def test_rss_skipped_feeds_are_not_requested(monkeypatch):
+    requested = []
+
+    def fake_get(url, *, headers, **kwargs):
+        requested.append(url)
+        assert headers["User-Agent"].startswith("PointEnergie")
+        return httpx.Response(200, content=b"<rss></rss>", request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(news.http, "get", fake_get)
+    rows, errors = news.fetch(skip=("Energy Monitor", "Libération"))
+    assert rows == [] and errors == []
+    assert len(requested) == len(news.FEEDS) - 2
+    assert not any("energymonitor" in u or "liberation" in u for u in requested)
 
 
 def test_rss_titles_are_plain_text():
