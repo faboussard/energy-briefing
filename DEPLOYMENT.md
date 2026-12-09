@@ -173,6 +173,29 @@ AllowedIPs = 10.8.0.1/32
 PersistentKeepalive = 25
 ```
 
+**Pare-feu du tunnel sur le PC (indispensable).** Par défaut, le VPS peut joindre par le tunnel
+tout ce qui écoute sur le PC (`0.0.0.0`), conteneurs Docker compris : si le VPS était piraté,
+l'attaquant rebondirait vers le PC. On n'autorise donc, sur `wg0`, que le port d'Ollama venant
+du VPS. Ajouter dans la section `[Interface]` du `wg0.conf` **du PC** (`%i` = `wg0`) :
+
+```ini
+# Entrées par le tunnel : réponses aux connexions du PC, Ollama depuis le VPS, rien d'autre.
+PostUp = iptables -I INPUT -i %i -j DROP
+PostUp = iptables -I INPUT -i %i -s 10.8.0.1 -p tcp --dport 11434 -j ACCEPT
+PostUp = iptables -I INPUT -i %i -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+# Docker publie ses ports hors de la chaîne INPUT : même interdiction dans DOCKER-USER.
+PostUp = iptables -N DOCKER-USER 2>/dev/null || true
+PostUp = iptables -I DOCKER-USER -i %i -j DROP
+PostUp = iptables -I DOCKER-USER -i %i -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+PreDown = iptables -D INPUT -i %i -j DROP
+PreDown = iptables -D INPUT -i %i -s 10.8.0.1 -p tcp --dport 11434 -j ACCEPT
+PreDown = iptables -D INPUT -i %i -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+PreDown = iptables -D DOCKER-USER -i %i -j DROP
+PreDown = iptables -D DOCKER-USER -i %i -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+```
+
+Ces règles ne concernent que le tunnel : le reste du réseau du PC ne change pas.
+
 Sur les deux machines : `sudo systemctl enable --now wg-quick@wg0`, puis vérifier avec
 `ping 10.8.0.1` depuis le PC et `sudo wg` (ligne « latest handshake »).
 
@@ -202,7 +225,9 @@ sudo loginctl enable-linger $USER   # démarre au boot, sans session ouverte
 ```
 
 En local, le `.env` du PC passe alors à `LLM_BASE_URL=http://10.8.0.2:11434/v1`.
-Test depuis le VPS : `curl http://10.8.0.2:11434/api/tags` liste `qwen3:8b`.
+Test depuis le VPS : `curl http://10.8.0.2:11434/api/tags` liste `qwen3:8b`. Contrôle du
+pare-feu, toujours depuis le VPS : un autre port du PC doit rester muet, par exemple
+`curl -m 5 http://10.8.0.2:8042` → délai dépassé (et non une réponse).
 
 > Sans droits `sudo` sur le PC : remplacer WireGuard par un tunnel SSH inverse (`ssh -R`),
 > lancé par l'utilisateur. À mettre en place sur demande.
@@ -272,4 +297,11 @@ Les journaux Docker sont au format JSON avec rotation (3 × 10 Mo par service).
 - Prix du gaz : moyenne mensuelle du TTF publiée par l'Insee (Licence Ouverte 2.0). Pas de
   prix du gaz Yahoo (`PUBLISH_TTF` forcé à `false`).
 - Polices servies par le site : aucune requête vers Google (RGPD).
-- `/healthz`, `/docs`, `/openapi.json` : 404 depuis Internet (Caddy), disponibles en interne.
+- `/healthz` : 404 depuis Internet (Caddy), disponible en interne. `/docs`, `/redoc`,
+  `/openapi.json` : coupés dans le site lui-même (`API_DOCS=false`) et bloqués par Caddy.
+- Routes de données (`/api/...` sauf le chat) : résultat gardé 60 s en mémoire
+  (`API_CACHE_TTL_S`), pour qu'un robot qui appelle le site en boucle ne charge pas la base.
+- Prix du gaz Yahoo : ni publié ni même téléchargé (`PUBLISH_TTF=false`).
+- Images Docker à version fixe (`questdb:10.2.0`, `caddy:2.11.9-alpine`) : une mise à jour
+  est un choix, pas une surprise. Pour monter de version : changer le numéro, puis
+  `docker compose -f docker-compose.prod.yml up -d`.

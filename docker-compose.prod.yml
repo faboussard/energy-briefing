@@ -73,6 +73,8 @@ services:
       CHAT_DAILY_QUOTA: ${CHAT_DAILY_QUOTA:-200}
       CHAT_MAX_CONCURRENT: ${CHAT_MAX_CONCURRENT:-2}
       CHAT_TIMEOUT_S: ${CHAT_TIMEOUT_S:-120}
+      API_DOCS: "false" # pas de /docs ni /openapi.json en production
+      API_CACHE_TTL_S: ${API_CACHE_TTL_S:-60}
     depends_on:
       questdb:
         condition: service_healthy
@@ -88,7 +90,7 @@ services:
     logging: *logging
 
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2.11.9-alpine # version fixe : mise à jour volontaire (DEPLOYMENT.md)
     ports:
       - "80:80"
       - "443:443"

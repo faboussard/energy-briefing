@@ -159,7 +159,7 @@ def fake_power(zone, first, last):
 
 
 def test_ingest_run_records_every_step(qdb, monkeypatch, override):
-    override(storage_countries=("FR",))
+    override(storage_countries=("FR",), publish_ttf=True)  # TTF Yahoo : en local seulement
     monkeypatch.setattr(ingest.energy_charts, "fetch", fake_power)
 
     def yahoo_down(start, end):
@@ -238,3 +238,20 @@ def test_backfill_continues_after_a_failed_chunk(qdb, monkeypatch, override):
     ]
     assert statuses == [(2015, "ok"), (2016, "error"), (2017, "ok")]
     assert journal.failed
+
+
+def test_unpublished_ttf_is_not_downloaded(qdb, monkeypatch):
+    """PUBLISH_TTF=false (production) : Yahoo n'est même pas appelé."""
+
+    def yahoo_called(a, b):
+        raise AssertionError("Yahoo ne doit pas être appelé")
+
+    monkeypatch.setattr(ingest.energy_charts, "fetch", fake_power)
+    monkeypatch.setattr(ingest.yahoo_ttf, "fetch", yahoo_called)
+    monkeypatch.setattr(ingest.news, "fetch", lambda: ([], []))
+    monkeypatch.setattr(ingest.insee, "fetch", insee_offline)
+    ingest.run(days=1, today=date(2026, 12, 8))
+    ingest.backfill(date(2026, 1, 1), today=date(2026, 12, 8), log=None)
+    wait_applied()
+    datasets = {r["dataset"] for r in db.query("SELECT DISTINCT dataset FROM ingest_runs")}
+    assert "ttf" not in datasets and "ttf_monthly" in datasets

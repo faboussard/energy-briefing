@@ -57,8 +57,8 @@ class Settings:
         default_factory=lambda: tuple(_env("STORAGE_COUNTRIES", "FR,DE,EU").split(","))
     )
 
-    # Le TTF de Yahoo Finance n'est pas redistribuable : il est collecté pour un usage local,
-    # mais n'est publié (site, point du jour, assistant) que si PUBLISH_TTF=true.
+    # Le TTF de Yahoo Finance n'est pas redistribuable : il n'est téléchargé et publié (site,
+    # point du jour, assistant) que si PUBLISH_TTF=true, en local seulement.
     publish_ttf: bool = field(default_factory=lambda: _env("PUBLISH_TTF", "false") == "true")
 
     # Modèle de langage : n'importe quelle API compatible OpenAI.
@@ -89,6 +89,12 @@ class Settings:
     chat_timeout_s: int = field(default_factory=lambda: int(_env("CHAT_TIMEOUT_S", "120")))
     # Durée de vie (s) des réponses mises en cache pour les premières questions ; 0 : pas de cache.
     chat_cache_ttl_s: int = field(default_factory=lambda: int(_env("CHAT_CACHE_TTL_S", "3600")))
+
+    # Routes de données du site : résultat gardé N secondes en mémoire (0 : pas de cache).
+    # Un robot qui les appelle en boucle ne relance pas une requête SQL à chaque fois.
+    api_cache_ttl_s: int = field(default_factory=lambda: int(_env("API_CACHE_TTL_S", "60")))
+    # Pages /docs, /redoc, /openapi.json de FastAPI : utiles en local, coupées en production.
+    api_docs: bool = field(default_factory=lambda: _env("API_DOCS", "true") == "true")
 
 
 settings = Settings()

@@ -8,8 +8,10 @@ le modèle est converti en HTML côté serveur, sans HTML brut autorisé : un mo
 """
 
 import asyncio
+import functools
 import logging
 import mimetypes
+import time
 from contextlib import asynccontextmanager
 from datetime import UTC, date, timedelta
 from pathlib import Path
@@ -55,10 +57,48 @@ async def lifespan(app: FastAPI):
         await bot.stop()
 
 
-app = FastAPI(title="Le Point Énergie", lifespan=lifespan)
+app = FastAPI(
+    title="Le Point Énergie",
+    lifespan=lifespan,
+    # Documentation de l'API : en local seulement (API_DOCS=false en production).
+    docs_url="/docs" if settings.api_docs else None,
+    redoc_url="/redoc" if settings.api_docs else None,
+    openapi_url="/openapi.json" if settings.api_docs else None,
+)
 # L'image Docker n'a pas la table des types MIME du système : on déclare celui des polices.
 mimetypes.add_type("font/woff2", ".woff2")
 app.mount("/fonts", StaticFiles(directory=STATIC / "fonts"), name="fonts")
+
+
+# Cache des routes de données : {(route, arguments): (heure, résultat)}.
+_api_cache: dict = {}
+
+
+def cached(route):
+    """Garde le résultat d'une route `api_cache_ttl_s` secondes, par jeu d'arguments.
+
+    Les données changent une fois par jour : une minute de retard ne se voit pas, et un robot
+    qui appelle le site en boucle ne déclenche plus une requête SQL à chaque appel. Les
+    erreurs ne sont pas gardées. functools.wraps conserve la signature lue par FastAPI.
+    """
+
+    @functools.wraps(route)
+    def wrapper(*args, **kwargs):
+        ttl = settings.api_cache_ttl_s
+        if ttl <= 0:
+            return route(*args, **kwargs)
+        key = (route.__name__, args, tuple(sorted(kwargs.items())))
+        now = time.monotonic()
+        hit = _api_cache.get(key)
+        if hit and now - hit[0] < ttl:
+            return hit[1]
+        value = route(*args, **kwargs)
+        if len(_api_cache) >= 256:  # arguments bornés par les routes : ne devrait pas arriver
+            _api_cache.clear()
+        _api_cache[key] = (now, value)
+        return value
+
+    return wrapper
 
 
 class Message(BaseModel):
@@ -161,6 +201,7 @@ def _data_version() -> str:
 
 
 @app.get("/api/briefing")
+@cached
 def get_briefing(day: date | None = None) -> dict | None:
     result = briefing.latest(day)
     if result is None:
@@ -169,6 +210,7 @@ def get_briefing(day: date | None = None) -> dict | None:
 
 
 @app.get("/api/snapshot")
+@cached
 def snapshot() -> dict:
     data = facts.snapshot()
     data.pop("news")  # servi par /api/news
@@ -177,21 +219,25 @@ def snapshot() -> dict:
 
 
 @app.get("/api/news")
+@cached
 def news(hours: int = Query(72, ge=1, le=720)) -> list[dict]:
     return facts.recent_news(hours=hours, limit=20, sources=news_feeds.SPECIALIZED)
 
 
 @app.get("/api/top-stories")
+@cached
 def top_stories(days: int = Query(7, ge=1, le=30)) -> list[dict]:
     return facts.top_stories(days=days)
 
 
 @app.get("/api/power/daily")
+@cached
 def power_daily(days: int = Query(90, ge=7, le=365)) -> dict:
     return {zone: facts.daily_power(zone, days) for zone in settings.power_zones}
 
 
 @app.get("/api/power/intraday")
+@cached
 def power_intraday() -> dict:
     """Courbe au pas de 15 min de la journée la plus récente publiée (demain après 13 h)."""
     last = _last_power_ts()
@@ -210,6 +256,7 @@ def power_intraday() -> dict:
 
 
 @app.get("/api/compare")
+@cached
 def compare(
     metric: Literal["power_FR", "power_DE", "ttf", "storage_FR", "storage_EU"] = "power_FR",
     days: int = Query(365, ge=30, le=730),
@@ -220,6 +267,7 @@ def compare(
 
 
 @app.get("/api/history")
+@cached
 def history() -> dict:
     """Historique long (depuis 2015) : prix mensuel de l'électricité en France, stockages
     de gaz par semaine (France et UE), prix mensuel du gaz TTF (Insee, avec sa date de mise
@@ -234,6 +282,7 @@ def history() -> dict:
 
 
 @app.get("/api/gas")
+@cached
 def gas(days: int = Query(90, ge=7, le=365)) -> list[dict]:
     if not settings.publish_ttf:
         return []  # source non redistribuable : rien n'est envoyé au navigateur
@@ -246,6 +295,7 @@ def gas(days: int = Query(90, ge=7, le=365)) -> list[dict]:
 
 
 @app.get("/api/storage")
+@cached
 def storage(days: int = Query(90, ge=7, le=365)) -> dict:
     rows = db.query(
         "SELECT ts, country, full_pct FROM gas_storage "

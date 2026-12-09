@@ -125,15 +125,16 @@ def run(days: int = 10, today: date | None = None, log=None) -> Journal:
 
         journal.step(f"power_{zone}", _power_source(), start, tomorrow, power)
 
-    journal.step(
-        "ttf",
-        yahoo_ttf.SOURCE,
-        start,
-        today,
-        lambda: db.write_rows(
-            "gas_prices", yahoo_ttf.fetch(start, today), symbols=("contract", "source")
-        ),
-    )
+    if settings.publish_ttf:  # Yahoo : non redistribuable, téléchargé en local seulement
+        journal.step(
+            "ttf",
+            yahoo_ttf.SOURCE,
+            start,
+            today,
+            lambda: db.write_rows(
+                "gas_prices", yahoo_ttf.fetch(start, today), symbols=("contract", "source")
+            ),
+        )
 
     # TTF mensuel de l'Insee : toute la série à chaque fois (40 Ko), dédupliquée à l'écriture.
     journal.step(
@@ -202,15 +203,16 @@ def backfill(since: date, today: date | None = None, log=print) -> Journal:
 
             journal.step(f"power_{zone}", _power_source(), first, last, power)
 
-    journal.step(
-        "ttf",
-        yahoo_ttf.SOURCE,
-        since,
-        today,
-        lambda: db.write_rows(
-            "gas_prices", yahoo_ttf.fetch(since, today), symbols=("contract", "source")
-        ),
-    )
+    if settings.publish_ttf:  # Yahoo : non redistribuable, téléchargé en local seulement
+        journal.step(
+            "ttf",
+            yahoo_ttf.SOURCE,
+            since,
+            today,
+            lambda: db.write_rows(
+                "gas_prices", yahoo_ttf.fetch(since, today), symbols=("contract", "source")
+            ),
+        )
 
     # TTF mensuel de l'Insee : toute la série à chaque fois (40 Ko), dédupliquée à l'écriture.
     journal.step(

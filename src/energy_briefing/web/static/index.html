@@ -50,19 +50,29 @@
     font-size: 12px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3);
   }
 
-  /* ---------- Barre du haut ---------- */
+  /* ---------- Barre du haut + menu des rubriques ---------- */
   .topbar {
     position: sticky; top: 0; z-index: 10;
     background: rgba(246, 246, 244, .85); backdrop-filter: saturate(1.4) blur(10px);
     border-bottom: 1px solid var(--border);
   }
-  .topbar .wrap { display: flex; align-items: center; gap: 16px; height: 60px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; letter-spacing: -.01em; text-decoration: none; }
+  .topbar .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; letter-spacing: -.01em; text-decoration: none; white-space: nowrap; }
   .brand .logo {
     width: 28px; height: 28px; border-radius: 8px; background: var(--ink);
     display: grid; place-items: center;
   }
-  .topbar .date { color: var(--ink-2); font-size: 14px; margin-left: auto; }
+  .tabs { display: flex; align-self: stretch; gap: 2px; }
+  .tabs a {
+    position: relative; display: flex; align-items: center; padding: 0 12px;
+    font-size: 14px; font-weight: 500; color: var(--ink-2); text-decoration: none; white-space: nowrap;
+  }
+  .tabs a:hover { color: var(--ink); }
+  .tabs a[aria-current="page"] { color: var(--ink); }
+  .tabs a[aria-current="page"]::after {
+    content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--ink);
+  }
+  .topbar .date { color: var(--ink-2); font-size: 14px; margin-left: auto; white-space: nowrap; }
   .btn {
     display: inline-flex; align-items: center; gap: 8px; border: 0; cursor: pointer;
     background: var(--ink); color: #fff; border-radius: 999px; padding: 9px 16px;
@@ -71,20 +81,24 @@
   .btn:hover { background: #2b2a28; }
   .btn.ghost { background: var(--surface); color: var(--ink); border: 1px solid var(--border); }
   .btn.ghost:hover { background: var(--muted); }
+  .topbar .btn .short { display: none; }
 
-  /* ---------- Intro ---------- */
+  /* ---------- En-têtes ---------- */
   .hero { padding: 40px 0 24px; }
-  .hero h1 {
+  .hero h1, .view-head h1 {
     font-size: clamp(30px, 4.6vw, 46px); line-height: 1.08; letter-spacing: -.035em;
     font-weight: 600; margin: 0 0 12px; max-width: 18ch;
   }
-  .hero p { font-size: 17px; color: var(--ink-2); margin: 0; max-width: 60ch; }
+  .view-head { padding: 40px 0 28px; }
+  .view-head h1 { max-width: none; font-size: clamp(28px, 4vw, 40px); }
+  .hero p, .view-head p { font-size: 17px; color: var(--ink-2); margin: 0; max-width: 62ch; }
   .pill {
     display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2);
     background: var(--surface); border: 1px solid var(--border); border-radius: 999px;
     padding: 4px 10px 4px 8px; margin-bottom: 16px;
   }
   .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: #0ca30c; }
+  .view[hidden] { display: none; }
 
   /* ---------- Chiffres clés ---------- */
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; }
@@ -135,6 +149,18 @@
   .chip:hover { border-color: var(--border); background: var(--surface); }
   .news-card { padding: 20px; }
   .news-card .label { display: block; margin-bottom: 4px; }
+  .more { display: inline-flex; align-items: center; gap: 4px; margin-top: 14px; font-size: 13.5px; font-weight: 500; text-decoration: none; color: var(--ink); }
+  .more:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+  /* Raccourcis vers les marchés (page d'accueil) */
+  .shortcuts { padding: 8px; }
+  .shortcuts .label { display: block; padding: 12px 12px 4px; }
+  .shortcuts a { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; text-decoration: none; }
+  .shortcuts a:hover { background: var(--muted); }
+  .shortcuts .name { font-size: 14.5px; font-weight: 500; }
+  .shortcuts .desc { font-size: 12.5px; color: var(--ink-3); }
+  .shortcuts .chev { margin-left: auto; color: var(--ink-3); }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
   .news { list-style: none; margin: 0; padding: 0; }
   .news li { padding: 12px 0; border-bottom: 1px solid var(--border); }
   .news li:last-child { border-bottom: 0; padding-bottom: 0; }
@@ -145,10 +171,28 @@
   .news .lang { font: 500 10.5px var(--mono); color: var(--ink-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; margin-right: 6px; }
 
   /* ---------- Graphiques ---------- */
-  .section-head { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin: 40px 0 14px; flex-wrap: wrap; }
-  .section-head h2 { font-size: 24px; letter-spacing: -.025em; font-weight: 600; margin: 0; }
-  .section-head p { color: var(--ink-3); font-size: 13px; margin: 0; }
-  .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  /* Rubrique « Marchés » : menu latéral + un bloc par marché */
+  .markets { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 32px; align-items: start; }
+  .sidenav { position: sticky; top: 84px; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+  .sidenav .group { display: flex; flex-direction: column; gap: 1px; margin-top: 6px; }
+  .sidenav .group-link {
+    display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px;
+    font-weight: 500; text-decoration: none; color: var(--ink-2); border: 1px solid transparent;
+  }
+  .sidenav .group-link:hover { color: var(--ink); background: var(--muted); }
+  .sidenav .group-link[aria-current="true"] { color: var(--ink); background: var(--surface); border-color: var(--border); box-shadow: var(--shadow); }
+  .sidenav .sub a {
+    display: block; margin-left: 15px; padding: 4px 10px 4px 16px; border-left: 1px solid var(--border);
+    font-size: 13px; color: var(--ink-3); text-decoration: none;
+  }
+  .sidenav .sub a:hover { color: var(--ink); }
+  .sidenav .sub a[aria-current="true"] { color: var(--ink); border-left: 2px solid var(--ink); padding-left: 15px; }
+  .market { margin-bottom: 44px; }
+  .market > header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; }
+  .market > header h2 { font-size: 24px; letter-spacing: -.025em; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 10px; }
+  .market > header p { color: var(--ink-3); font-size: 13.5px; margin: 0; }
+  .market [data-nav] { scroll-margin-top: 84px; }
+  .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-bottom: 20px; }
   .charts .wide { grid-column: 1 / -1; }
   figure.chart { margin: 0; min-width: 0; padding: 20px; }
   figure.chart h3 { font-size: 15px; font-weight: 600; margin: 0 0 2px; letter-spacing: -.01em; }
@@ -158,6 +202,8 @@
   .legend i { width: 16px; height: 0; border-top: 2px solid; display: inline-block; }
   .legend i.dashed { border-top-style: dashed; }
   .compare { padding: 20px; margin-bottom: 20px; }
+  .compare h3 { font-size: 15px; font-weight: 600; margin: 0 0 2px; letter-spacing: -.01em; }
+  .compare .sub { font-size: 13px; color: var(--ink-3); margin: 0; }
   .compare .top { display: flex; justify-content: space-between; align-items: start; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
   .segmented { display: inline-flex; background: var(--muted); border-radius: 10px; padding: 3px; gap: 2px; flex-wrap: wrap; }
   .segmented button { border: 0; background: transparent; cursor: pointer; padding: 6px 10px; border-radius: 8px; font-size: 13px; color: var(--ink-2); }
@@ -185,6 +231,28 @@
   details.data table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
   details.data th, details.data td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--border); }
   details.data th:first-child, details.data td:first-child { text-align: left; }
+
+  /* Rubrique « Actualités » */
+  .block-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; }
+  .block-head h2 { font-size: 24px; letter-spacing: -.025em; font-weight: 600; margin: 0; }
+  .block-head p { color: var(--ink-3); font-size: 13.5px; margin: 0; }
+  .stories { --cols: 3; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 16px; margin-bottom: 44px; }
+  .story { padding: 20px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .story.featured { grid-column: span 2; }
+  .story .meta { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--ink-3); }
+  .story .rank { font: 600 13px var(--mono); color: var(--ink-3); }
+  .story .badge { font-size: 12px; font-weight: 500; color: var(--ink); background: var(--muted); border-radius: 999px; padding: 2px 9px; }
+  .story h3 { margin: 0; font-size: 17px; line-height: 1.35; font-weight: 600; letter-spacing: -.01em; }
+  .story.featured h3 { font-size: clamp(19px, 2.2vw, 24px); letter-spacing: -.02em; }
+  .story h3 a { text-decoration: none; }
+  .story h3 a:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  .story .reads { margin-top: auto; padding-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .story .reads a { font-size: 12px; color: var(--ink-2); text-decoration: none; border: 1px solid var(--border); border-radius: 999px; padding: 2px 9px; }
+  .story .reads a:hover { background: var(--muted); color: var(--ink); }
+  .feed { padding: 4px 24px; }
+  .feed .news { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+  .feed .news li, .feed .news li:last-child { padding: 14px 0; border-bottom: 1px solid var(--border); }
+  .feed .news li:nth-last-child(-n+2):nth-child(odd), .feed .news li:last-child { border-bottom: 0; }
 
   footer { margin: 48px 0 0; padding: 20px 0 40px; border-top: 1px solid var(--border); font-size: 13px; color: var(--ink-3); }
   footer p { margin: 0 0 6px; max-width: 90ch; }
@@ -238,93 +306,151 @@
   .composer .hint { font-size: 11.5px; color: var(--ink-3); margin-top: 6px; }
 
   @media (prefers-reduced-motion: reduce) { .drawer .panel, .drawer .backdrop { transition: none; } .typing i { animation: none; } }
+  @media (max-width: 1080px) { .topbar .date { display: none; } .topbar .btn { margin-left: auto; } }
   @media (max-width: 960px) {
-    .layout { grid-template-columns: minmax(0, 1fr); }
-    .charts { grid-template-columns: minmax(0, 1fr); }
+    .layout, .charts, .markets { grid-template-columns: minmax(0, 1fr); }
+    .stories { grid-template-columns: minmax(0, 1fr); }
+    .story.featured { grid-column: auto; }
+    .feed .news { grid-template-columns: minmax(0, 1fr); }
+    /* Le menu latéral devient une rangée de pastilles qui défile */
+    .sidenav { position: static; flex-direction: row; overflow-x: auto; gap: 6px; margin: -8px 0 4px; padding-bottom: 4px; }
+    .sidenav .group { margin: 0; }
+    .sidenav .sub { display: none; }
+    .sidenav .group-link { white-space: nowrap; border-color: var(--border); background: var(--surface); }
   }
-  @media (max-width: 560px) {
-    .topbar .date { display: none; }
-    .topbar .btn { margin-left: auto; }
+  @media (max-width: 640px) {
+    .topbar .wrap { flex-wrap: wrap; height: auto; padding-top: 10px; gap: 0 16px; }
+    .tabs { order: 3; width: 100%; height: 44px; overflow-x: auto; margin: 0 -12px; }
+    .topbar .btn { padding: 7px 12px; }
+    .topbar .btn .long { display: none; }
+    .topbar .btn .short { display: inline; }
+    /* Vignettes sur deux colonnes ; la dernière, si elle est seule, prend toute la ligne */
+    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tiles > .tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
     article.briefing { padding: 20px; }
-    .hero { padding-top: 28px; }
+    .hero, .view-head { padding-top: 28px; }
+    .feed { padding: 4px 16px; }
   }
 </style>
 </head>
 <body>
 <div class="topbar">
   <div class="wrap">
-    <a class="brand" href="/">
+    <a class="brand" href="#aujourdhui">
       <span class="logo" aria-hidden="true">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="#fff"><path d="M13.5 2 4 14h7l-1.5 8L20 10h-7l.5-8Z"/></svg>
       </span>
       Point Énergie
     </a>
+    <!-- Rubriques : une page, trois vues, adresse dans le # (lien partageable) -->
+    <nav class="tabs" aria-label="Rubriques">
+      <a href="#aujourdhui" data-view="today">Aujourd'hui</a>
+      <a href="#marches" data-view="markets">Marchés</a>
+      <a href="#actualites" data-view="news">Actualités</a>
+    </nav>
     <span class="date" id="today"></span>
     <button class="btn" type="button" data-open-chat>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>
-      Poser une question
+      <span class="long">Poser une question</span><span class="short">Assistant</span>
     </button>
   </div>
 </div>
 
-<div class="wrap">
-  <section class="hero">
-    <span class="pill"><span class="dot"></span><span id="freshness">Données de marché du jour</span></span>
-    <h1>L'électricité et le gaz, résumés chaque matin.</h1>
-    <p>Prix day-ahead de l'électricité, stockages de gaz et actualités, analysés par un modèle open source qui tourne en local et interroge les données en direct.</p>
-  </section>
+<main class="wrap">
+  <!-- ===================== Aujourd'hui ===================== -->
+  <div class="view" id="view-today" data-view="today">
+    <section class="hero">
+      <span class="pill"><span class="dot"></span><span id="freshness">Données de marché du jour</span></span>
+      <h1>L'électricité et le gaz, résumés chaque matin.</h1>
+      <p>Prix day-ahead de l'électricité, stockages de gaz et actualités, analysés par un modèle open source qui tourne en local et interroge les données en direct.</p>
+    </section>
 
-  <section class="tiles" id="tiles" aria-label="Chiffres clés"></section>
+    <section class="tiles" id="tiles" aria-label="Chiffres clés"></section>
 
-  <div class="layout">
-    <article class="briefing card" id="briefing"><p class="empty">Chargement…</p></article>
-    <aside>
-      <section class="ask card">
-        <h3>Une question sur le marché ?</h3>
-        <p>L'assistant interroge directement la base de données via un serveur MCP.</p>
-        <div class="suggestions" id="suggestions"></div>
-        <button class="btn" type="button" data-open-chat>Ouvrir l'assistant</button>
-      </section>
-      <section class="news-card card" id="top-stories-card">
-        <span class="label">Les sujets qui font parler · 7 jours</span>
-        <ol class="news top-stories" id="top-stories"></ol>
-      </section>
-      <section class="news-card card">
-        <span class="label">Fil d'actualité</span>
-        <ul class="news" id="news"></ul>
-      </section>
-    </aside>
-  </div>
-
-  <div class="section-head">
-    <h2>Les marchés en graphiques</h2>
-    <p>Survolez une courbe pour lire les valeurs. Chaque graphique a sa table de données.</p>
-  </div>
-  <section class="compare card">
-    <div class="top">
-      <div>
-        <h3 style="font-size:15px;font-weight:600;margin:0 0 2px">12 derniers mois vs un an plus tôt</h3>
-        <p class="sub" id="compare-sub" style="font-size:13px;color:var(--ink-3);margin:0"></p>
-      </div>
-      <div class="segmented" role="group" aria-label="Indicateur comparé" id="compare-switch"></div>
+    <div class="layout">
+      <article class="briefing card" id="briefing"><p class="empty">Chargement…</p></article>
+      <aside>
+        <section class="ask card">
+          <h3>Une question sur le marché ?</h3>
+          <p>L'assistant interroge directement la base de données via un serveur MCP.</p>
+          <div class="suggestions" id="suggestions"></div>
+          <button class="btn" type="button" data-open-chat>Ouvrir l'assistant</button>
+        </section>
+        <section class="news-card card" id="top-stories-card">
+          <span class="label">Les sujets qui font parler · 7 jours</span>
+          <ol class="news top-stories" id="top-stories"></ol>
+          <a class="more" href="#actualites">Toute l'actualité <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
+        </section>
+        <nav class="shortcuts card" aria-label="Marchés">
+          <span class="label">Les marchés en graphiques</span>
+          <div id="market-shortcuts"></div>
+        </nav>
+      </aside>
     </div>
-    <figure class="chart" id="chart-compare"></figure>
-  </section>
-  <div class="charts">
-    <figure class="chart card" id="chart-intraday"></figure>
-    <figure class="chart card" id="chart-daily"></figure>
-    <figure class="chart card" id="chart-gas"></figure>
-    <figure class="chart card" id="chart-storage"></figure>
   </div>
 
-  <div class="section-head">
-    <h2>Depuis 2015</h2>
-    <p>Tout l'historique en base : la crise de 2022, le retour à la normale, l'hiver en cours.</p>
+  <!-- ===================== Marchés ===================== -->
+  <!-- Pour suivre un nouveau marché : ajouter une <section class="market" data-market=...>.
+       Le menu latéral et les raccourcis de l'accueil se construisent à partir de ces sections
+       (data-name, data-color, data-desc ; data-nav sur chaque graphique). -->
+  <div class="view" id="view-markets" data-view="markets" hidden>
+    <header class="view-head">
+      <h1>Les marchés</h1>
+      <p>Prix, stockages et historique depuis 2015. Survolez une courbe pour lire les valeurs ; chaque graphique a sa table de données.</p>
+    </header>
+    <div class="markets">
+      <nav class="sidenav" id="market-nav" aria-label="Graphiques par marché"></nav>
+      <div>
+        <section class="market" id="market-electricite" data-market="electricite" data-name="Électricité" data-color="var(--fr)"
+                 data-desc="Prix day-ahead France et Allemagne">
+          <header><h2>Électricité</h2><p>Prix day-ahead, France et Allemagne, en €/MWh</p></header>
+          <section class="compare card" id="compare-power" data-nav="Sur un an">
+            <div class="top">
+              <div><h3>12 derniers mois vs un an plus tôt</h3><p class="sub" id="compare-power-sub"></p></div>
+              <div class="segmented" role="group" aria-label="Indicateur comparé" id="compare-power-switch"></div>
+            </div>
+            <figure class="chart" id="chart-compare-power"></figure>
+          </section>
+          <div class="charts">
+            <figure class="chart card" id="chart-intraday" data-nav="Au quart d'heure"></figure>
+            <figure class="chart card" id="chart-daily" data-nav="Moyenne par jour"></figure>
+            <figure class="chart card wide" id="chart-history-power" data-nav="Depuis 2015"></figure>
+          </div>
+        </section>
+
+        <section class="market" id="market-gaz" data-market="gaz" data-name="Gaz" data-color="var(--gas)"
+                 data-desc="Prix TTF mensuel et stockages">
+          <header><h2>Gaz</h2><p>Prix de gros TTF et remplissage des stockages</p></header>
+          <div class="charts">
+            <figure class="chart card wide" id="chart-history-gas" data-nav="Prix mensuel TTF"></figure>
+            <figure class="chart card" id="chart-gas" data-nav="Prix TTF quotidien"></figure>
+          </div>
+          <section class="compare card" id="compare-gas" data-nav="Stockages sur un an">
+            <div class="top">
+              <div><h3>12 derniers mois vs un an plus tôt</h3><p class="sub" id="compare-gas-sub"></p></div>
+              <div class="segmented" role="group" aria-label="Indicateur comparé" id="compare-gas-switch"></div>
+            </div>
+            <figure class="chart" id="chart-compare-gas"></figure>
+          </section>
+          <div class="charts">
+            <figure class="chart card" id="chart-storage" data-nav="Stockages, 90 jours"></figure>
+            <figure class="chart card" id="chart-history-storage" data-nav="Stockages depuis 2015"></figure>
+          </div>
+        </section>
+      </div>
+    </div>
   </div>
-  <div class="charts">
-    <figure class="chart card" id="chart-history-power"></figure>
-    <figure class="chart card" id="chart-history-storage"></figure>
-    <figure class="chart card wide" id="chart-history-gas"></figure>
+
+  <!-- ===================== Actualités ===================== -->
+  <div class="view" id="view-news" data-view="news" hidden>
+    <header class="view-head">
+      <h1>Actualités</h1>
+      <p>Les sujets repris par plusieurs médias cette semaine, puis le fil des médias spécialisés. Les liens mènent aux articles d'origine.</p>
+    </header>
+    <div class="block-head"><h2>Les sujets qui font parler</h2><p>7 derniers jours, classés par nombre de médias</p></div>
+    <div class="stories" id="stories"></div>
+    <div class="block-head"><h2>Fil d'actualité</h2><p>Médias spécialisés, 72 dernières heures</p></div>
+    <section class="feed card"><ul class="news" id="news"></ul></section>
   </div>
 
   <footer>
@@ -332,7 +458,7 @@
       Stockages de gaz : GIE AGSI+. Prix du gaz : TTF, moyenne mensuelle (ICE Futures Europe), Insee, série 010767333, Licence Ouverte 2.0. Actualités : flux RSS gratuits de médias spécialisés (Connaissance des Énergies, Révolution Énergétique, L'EnerGeek, Clean Energy Wire, Energy Monitor, LNG Prime, OilPrice.com, World Nuclear News, The Guardian) et de grands médias, filtrés sur l'énergie (Le Monde, Le Figaro, Le Parisien, franceinfo, BFM, Libération, L'Express, 20 Minutes, Reporterre), avec liens vers les articles d'origine, dont certains sont réservés aux abonnés.</p>
     <p>Le point du jour et les réponses de l'assistant sont générés par un modèle de langage à partir de chiffres calculés en SQL sur QuestDB. Ils ne constituent ni une prévision ni un conseil en investissement.</p>
   </footer>
-</div>
+</main>
 
 <div class="drawer" id="drawer" aria-hidden="true">
   <div class="backdrop" data-close-chat></div>
@@ -477,7 +603,7 @@ function renderNews(items) {
   const ul = document.getElementById("news");
   ul.replaceChildren();
   if (!items.length) { ul.append(el("li", {}, "Aucune actualité récente.")); return; }
-  for (const n of items.slice(0, 8)) {
+  for (const n of items.slice(0, 20)) {
     const li = el("li");
     const src = el("div", { class: "src" }, `${n.source} · ${frDate(n.published.slice(0, 10))}, ${n.published.slice(11)}`);
     if (n.lang && n.lang !== "fr") src.prepend(el("span", { class: "lang" }, n.lang.toUpperCase()));
@@ -487,17 +613,52 @@ function renderNews(items) {
 }
 
 // Sujets repris par plusieurs médias : le nombre de médias mesure le « bruit ».
+// Accueil : les trois premiers ; la rubrique Actualités les montre tous.
 function renderTopStories(stories) {
   const list = document.getElementById("top-stories");
   list.replaceChildren();
   if (!stories.length) { document.getElementById("top-stories-card").remove(); return; }
-  for (const s of stories.slice(0, 5)) {
+  for (const s of stories.slice(0, 3)) {
     const li = el("li");
     const src = el("div", { class: "src" }, s.sources.join(", "));
     src.prepend(el("span", { class: "count" }, `${s.media_count} médias`));
     li.append(el("a", { href: safeUrl(s.link), target: "_blank", rel: "noopener" }, s.title), src);
     list.append(li);
   }
+}
+
+const period = (s) => {
+  const a = frDate(s.first.slice(0, 10)), b = frDate(s.last.slice(0, 10));
+  return a === b ? `le ${a}` : `du ${a} au ${b}`;
+};
+function renderStoryGrid(stories) {
+  const grid = document.getElementById("stories");
+  grid.replaceChildren();
+  if (!stories.length) {
+    grid.append(el("p", { class: "empty" }, "Aucun sujet n'a été repris par plusieurs médias cette semaine."));
+    return;
+  }
+  // Grille sans case vide : 4 sujets en 2 × 2, 5 sujets avec le premier en double largeur.
+  const n = stories.length;
+  grid.style.setProperty("--cols", n === 4 ? 2 : Math.min(3, n));
+  stories.forEach((s, k) => {
+    const card = el("article", { class: "story card" + (n === 5 && k === 0 ? " featured" : "") });
+    const meta = el("div", { class: "meta" });
+    meta.append(el("span", { class: "rank" }, String(k + 1).padStart(2, "0")),
+                el("span", { class: "badge" }, `${s.media_count} médias`), el("span", {}, period(s)));
+    const h3 = el("h3");
+    h3.append(el("a", { href: safeUrl(s.link), target: "_blank", rel: "noopener" }, s.title));
+    // Un lien par média vers son propre article (le premier article trouvé pour ce média).
+    const reads = el("div", { class: "reads", "aria-label": "Lire chez" });
+    const seen = new Set();
+    for (const a of s.articles || []) {
+      if (seen.has(a.source)) continue;
+      seen.add(a.source);
+      reads.append(el("a", { href: safeUrl(a.link), target: "_blank", rel: "noopener", title: a.title }, a.source));
+    }
+    card.append(meta, h3, reads);
+    grid.append(card);
+  });
 }
 
 /* ---------- Graphique en courbes (SVG, sans bibliothèque) ---------- */
@@ -701,8 +862,6 @@ function fillSuggestions(container, onPick) {
   }
 }
 fillSuggestions(document.getElementById("chat-suggestions"), (q) => ask(q));
-// Lien direct vers l'assistant : /#assistant
-if (location.hash === "#assistant") openChat();
 fillSuggestions(document.getElementById("suggestions"), (q, b) => { openChat(b); ask(q); });
 
 function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 140) + "px"; }
@@ -765,25 +924,28 @@ async function ask(question) {
   }
 }
 
-/* ---------- Comparaison sur un an ---------- */
-let COMPARE = [
-  ["power_FR", "Électricité FR", COLORS.FR], ["power_DE", "Électricité DE", COLORS.DE],
-  ["ttf", "Gaz TTF", COLORS.GAS], ["storage_FR", "Stockages FR", COLORS.FR], ["storage_EU", "Stockages UE", COLORS.EU],
+/* ---------- Comparaison sur un an (un bloc par marché) ---------- */
+const COMPARE = [
+  // [indicateur, libellé du bouton, couleur, marché]
+  ["power_FR", "France", COLORS.FR, "power"], ["power_DE", "Allemagne", COLORS.DE, "power"],
+  ["ttf", "Prix TTF", COLORS.GAS, "gas"], ["storage_FR", "Stockages France", COLORS.FR, "gas"],
+  ["storage_EU", "Stockages UE", COLORS.EU, "gas"],
 ];
-async function showCompare(metric) {
+async function showCompare(market, metric) {
   const [, , color] = COMPARE.find(([m]) => m === metric);
-  document.querySelectorAll("#compare-switch button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.metric === metric)));
+  document.querySelectorAll(`#compare-${market}-switch button`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.metric === metric)));
+  const id = `chart-compare-${market}`;
   let data;
   try {
     data = await getJSON(`/api/compare?metric=${metric}`);
   } catch (err) {
     console.error("comparaison", err);
-    unavailable("chart-compare");
+    unavailable(id);
     return;
   }
-  document.getElementById("compare-sub").textContent =
+  document.getElementById(`compare-${market}-sub`).textContent =
     `${data.label}, en ${data.unit}` + (data.smoothed ? " · moyenne mobile 7 jours, comparée au même jour de la semaine 52 semaines plus tôt" : " · comparée à la même date un an plus tôt");
-  draw("chart-compare", {
+  draw(id, {
     title: `${data.label} : 12 derniers mois vs un an plus tôt`, titleless: true,
     series: [
       { name: "12 derniers mois", short: "Cette année", color, points: data.current },
@@ -793,24 +955,108 @@ async function showCompare(metric) {
     unit: data.unit,
   });
 }
-function initCompare(allowed) {
-  COMPARE = COMPARE.filter(([m]) => allowed.includes(m));
-  const box = document.getElementById("compare-switch");
-  for (const [metric, label] of COMPARE) {
+function initCompare(market, allowed) {
+  const metrics = COMPARE.filter(([m, , , mk]) => mk === market && allowed.includes(m));
+  if (!metrics.length) return; // bloc déjà retiré par main()
+  const box = document.getElementById(`compare-${market}-switch`);
+  if (metrics.length === 1) box.remove();
+  for (const [metric, label] of metrics) {
     const b = el("button", { type: "button", "data-metric": metric, "aria-pressed": "false" }, label);
-    b.addEventListener("click", () => showCompare(metric));
+    b.addEventListener("click", () => showCompare(market, metric));
     box.append(b);
   }
-  return showCompare("power_FR");
+  return showCompare(market, metrics[0][0]);
 }
+
+/* ---------- Rubriques et menu des marchés ---------- */
+const VIEWS = { aujourdhui: "today", marches: "markets", actualites: "news" };
+const VIEW_TITLES = { today: "Point Énergie", markets: "Marchés · Point Énergie", news: "Actualités · Point Énergie" };
+const marketSections = () => [...document.querySelectorAll(".market[data-market]")];
+let currentView = null;
+
+/** Menu latéral et raccourcis de l'accueil, construits à partir des sections de marché. */
+function buildMarketNav() {
+  const nav = document.getElementById("market-nav"), shortcuts = document.getElementById("market-shortcuts");
+  nav.replaceChildren(el("a", { class: "group-link", href: "#marches", "data-market": "" }, "Tous les marchés"));
+  shortcuts.replaceChildren();
+  for (const m of marketSections()) {
+    const href = `#marches/${m.dataset.market}`;
+    const swatch = () => { const k = el("span", { class: "swatch" }); k.style.background = m.dataset.color; return k; };
+    const link = el("a", { class: "group-link", href, "data-market": m.dataset.market });
+    link.append(swatch(), document.createTextNode(m.dataset.name));
+    const sub = el("div", { class: "sub" });
+    for (const item of m.querySelectorAll("[data-nav]")) {
+      const a = el("a", { href, "data-target": item.id }, item.dataset.nav);
+      a.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        history.pushState(null, "", href);
+        route();
+        document.getElementById(item.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+      sub.append(a);
+    }
+    const group = el("div", { class: "group" });
+    group.append(link, sub);
+    nav.append(group);
+
+    const sc = el("a", { href });
+    const txt = el("div");
+    txt.append(el("div", { class: "name" }, m.dataset.name), el("div", { class: "desc" }, m.dataset.desc || ""));
+    const chev = el("span", { class: "chev", "aria-hidden": "true" }, "→");
+    sc.append(swatch(), txt, chev);
+    shortcuts.append(sc);
+  }
+  // Repère dans le menu le graphique en cours de lecture (le plus haut des graphiques visibles).
+  const targets = [...document.querySelectorAll(".market [data-nav]")], visible = new Set();
+  const spy = new IntersectionObserver((entries) => {
+    for (const e of entries) e.isIntersecting ? visible.add(e.target) : visible.delete(e.target);
+    const first = targets.find((t) => visible.has(t));
+    nav.querySelectorAll(".sub a").forEach((a) => a.setAttribute("aria-current", String(!!first && a.dataset.target === first.id)));
+  }, { rootMargin: "-90px 0px -65% 0px" });
+  targets.forEach((f) => spy.observe(f));
+}
+
+/** Un graphique seul sur sa ligne prend toute la largeur (pas de case vide). */
+function balanceGrids() {
+  for (const grid of document.querySelectorAll(".charts")) {
+    const halves = [...grid.children].filter((c) => !c.classList.contains("wide") || c.dataset.balanced);
+    halves.forEach((c) => { if (c.dataset.balanced) { c.classList.remove("wide"); delete c.dataset.balanced; } });
+    if (halves.length % 2) { const last = halves.at(-1); last.classList.add("wide"); last.dataset.balanced = "1"; }
+  }
+}
+
+/** Affiche la rubrique (et le marché) indiqués dans l'adresse : #marches/gaz, #actualites… */
+function route() {
+  const hash = decodeURIComponent(location.hash.slice(1));
+  // Lien direct vers l'assistant : /#assistant
+  if (hash === "assistant" && !drawer.classList.contains("open")) openChat();
+  const [key, sub] = hash.split("/");
+  const view = VIEWS[key] || "today";
+  document.querySelectorAll(".view").forEach((v) => { v.hidden = v.dataset.view !== view; });
+  document.querySelectorAll(".tabs a").forEach((a) => {
+    if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  document.title = VIEW_TITLES[view];
+  if (view === "markets") {
+    const market = marketSections().some((m) => m.dataset.market === sub) ? sub : "";
+    marketSections().forEach((m) => { m.hidden = !!market && m.dataset.market !== market; });
+    document.querySelectorAll("#market-nav .group-link").forEach((a) => a.setAttribute("aria-current", String(a.dataset.market === market)));
+  }
+  if (view !== currentView) window.scrollTo(0, 0);
+  currentView = view;
+  // Les graphiques dessinés pendant qu'ils étaient cachés n'avaient pas de largeur : on les redessine.
+  charts.forEach((opts, f) => { if (f.offsetParent) lineChart(f, opts); });
+}
+window.addEventListener("hashchange", route);
+window.addEventListener("popstate", route);
 
 /* ---------- Chargement ---------- */
 const charts = new Map(); // figure -> options, pour redessiner au redimensionnement
-const draw = (id, opts) => { const f = document.getElementById(id); charts.set(f, opts); lineChart(f, opts); };
+const draw = (id, opts) => { const f = document.getElementById(id); if (!f) return; charts.set(f, opts); lineChart(f, opts); };
 let resizeTimer;
 window.addEventListener("resize", () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => charts.forEach((opts, f) => lineChart(f, opts)), 200);
+  resizeTimer = setTimeout(() => charts.forEach((opts, f) => { if (f.offsetParent) lineChart(f, opts); }), 200);
 });
 const UNAVAILABLE = "Données non disponibles pour le moment.";
 const CHAT_UNAVAILABLE = "L'assistant est momentanément indisponible. Réessayez plus tard.";
@@ -833,6 +1079,7 @@ async function section(id, task) {
 }
 
 async function main() {
+  route(); // rubrique demandée dans l'adresse, sans attendre la configuration
   document.getElementById("today").textContent =
     new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
@@ -842,6 +1089,13 @@ async function main() {
   });
   if (config.model) document.getElementById("model-badge").textContent = `${config.model} · local · MCP`;
   if (!config.publish_ttf) document.getElementById("chart-gas").remove();
+  // Comparaison sans indicateur publié pour ce marché : on retire le bloc avant de construire le menu.
+  for (const market of ["power", "gas"]) {
+    if (!COMPARE.some(([m, , , mk]) => mk === market && config.compare_metrics.includes(m))) document.getElementById(`compare-${market}`).remove();
+  }
+  balanceGrids();
+  buildMarketNav();
+  route();
   if (!config.chat_enabled) {
     // Assistant désactivé sur ce site : on retire ses boutons plutôt que d'afficher une erreur.
     document.querySelectorAll("[data-open-chat]").forEach((b) => b.remove());
@@ -854,15 +1108,18 @@ async function main() {
   const longDay = (d) => frDate(d, { weekday: "short", day: "numeric", month: "long" });
   const monthYear = (d) => frDate(d, { month: "long", year: "numeric" });
   const year = (d) => d.slice(0, 4);
-  // L'historique sert deux graphiques : une seule requête.
+  // L'historique sert trois graphiques, les sujets deux blocs : une seule requête chacun.
   const history = getJSON("/api/history");
+  const topStories = getJSON("/api/top-stories");
 
   await Promise.all([
     section("tiles", async () => renderTiles(await getJSON("/api/snapshot"))),
     section("briefing", async () => renderBriefing(await getJSON("/api/briefing"))),
-    section("top-stories", async () => renderTopStories(await getJSON("/api/top-stories"))),
+    section("top-stories", async () => renderTopStories(await topStories)),
+    section("stories", async () => renderStoryGrid(await topStories)),
     section("news", async () => renderNews(await getJSON("/api/news"))),
-    section("chart-compare", () => initCompare(config.compare_metrics)),
+    section("chart-compare-power", () => initCompare("power", config.compare_metrics)),
+    section("chart-compare-gas", () => initCompare("gas", config.compare_metrics)),
     section("chart-intraday", async () => {
       const intraday = await getJSON("/api/power/intraday");
       draw("chart-intraday", {

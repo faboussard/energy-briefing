@@ -106,6 +106,7 @@ def qdb(questdb):
         entsoe_token="",
         agsi_key="",
         qdb_statement_timeout_ms=10_000,
+        api_cache_ttl_s=0,  # chaque test relit la base
     )
     yield
     _override(**old)

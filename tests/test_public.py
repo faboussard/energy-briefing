@@ -338,3 +338,37 @@ def test_answer_without_figures_needs_no_tool():
     bot, sent = scripted_bot([{"content": "Le TTF est le marché de gros du gaz aux Pays-Bas."}])
     result = asyncio.run(bot.ask([{"role": "user", "content": "C'est quoi le TTF ?"}]))
     assert result["answer"].startswith("Le TTF") and len(sent) == 1
+
+
+# --- Cache des routes de données ------------------------------------------------------------
+
+
+def test_data_routes_are_cached(monkeypatch, override):
+    """Deux appels rapprochés : une seule lecture de la base ; un autre argument, une autre."""
+    override(api_cache_ttl_s=60)
+    monkeypatch.setattr(web, "_api_cache", {})
+    calls = []
+    monkeypatch.setattr(web.facts, "top_stories", lambda days: calls.append(days) or [])
+    client = TestClient(web.app)
+    assert client.get("/api/top-stories").json() == []
+    assert client.get("/api/top-stories").json() == []
+    assert client.get("/api/top-stories?days=3").status_code == 200
+    assert calls == [7, 3]
+
+
+def test_data_route_errors_are_not_cached(monkeypatch, override):
+    override(api_cache_ttl_s=60)
+    monkeypatch.setattr(web, "_api_cache", {})
+    calls = []
+
+    def flaky(days):
+        calls.append(days)
+        if len(calls) == 1:
+            raise RuntimeError("base injoignable")
+        return []
+
+    monkeypatch.setattr(web.facts, "top_stories", flaky)
+    client = TestClient(web.app, raise_server_exceptions=False)
+    assert client.get("/api/top-stories").status_code == 500
+    assert client.get("/api/top-stories").json() == []
+    assert calls == [7, 7]
