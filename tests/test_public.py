@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 from types import SimpleNamespace
 
 import pytest
-from conftest import price_rows, wait_applied, write
+from conftest import drop_all, price_rows, wait_applied, write
 from fastapi.testclient import TestClient
 
 from energy_briefing import backup, briefing, chat, db
@@ -212,8 +212,7 @@ def test_head_requests_for_monitoring(qdb):
 
 def test_healthz_on_a_new_database_without_tables(qdb):
     """Premier déploiement : tables pas encore créées, le site doit quand même démarrer."""
-    for row in db.query("SELECT table_name FROM tables()", admin=True):
-        db.query(f'DROP TABLE "{row["table_name"]}"', admin=True)
+    drop_all()
     response = TestClient(web.app).get("/healthz")
     assert response.status_code == 200 and "indisponibles" in response.json()["detail"]
 

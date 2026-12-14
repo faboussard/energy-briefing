@@ -186,7 +186,17 @@ def test_ingest_run_records_every_step(qdb, monkeypatch, override):
         "FROM ingest_runs ORDER BY ts"
     )
     by_dataset = {r["dataset"]: r for r in rows}
-    assert list(by_dataset) == ["power_FR", "power_DE", "ttf", "ttf_monthly", "storage_FR", "news"]
+    assert list(by_dataset) == [
+        "power_FR",
+        "power_DE",
+        "ttf",
+        "ttf_monthly",
+        "storage_FR",
+        "news",
+        "btc_EUR",
+        "btc_USD",
+        "parquet",  # ETF absents : PUBLISH_ETF=false par défaut
+    ]
     assert {r["command"] for r in rows} == {"ingest"}
 
     power = by_dataset["power_FR"]

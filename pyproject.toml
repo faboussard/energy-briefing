@@ -1,7 +1,7 @@
 [project]
 name = "energy-briefing"
 version = "0.1.0"
-description = "Point quotidien des marchés de l'électricité et du gaz : QuestDB + serveur MCP + modèle local"
+description = "Point quotidien des marchés de l'électricité et du gaz, bitcoin en temps réel et ETF : QuestDB + serveur MCP + modèle local"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -13,6 +13,7 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "questdb>=3.0",
     "uvicorn[standard]>=0.30",
+    "websockets>=14",
 ]
 
 [project.scripts]

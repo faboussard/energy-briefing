@@ -96,13 +96,14 @@ def questdb():
 @pytest.fixture
 def qdb(questdb):
     """Base vide et migrée, réglages par défaut (sans clé, TTF non publié)."""
-    for row in db.query("SELECT table_name FROM tables()", admin=True):
-        db.query(f'DROP TABLE "{row["table_name"]}"', admin=True)
+    drop_all()
     db.migrate()
     old = _override(
         power_zones=("FR", "DE"),
         storage_countries=("FR", "DE", "EU"),
         publish_ttf=False,
+        publish_etf=False,  # comme en production (le .env local peut dire true)
+        coingecko_api_key="",
         entsoe_token="",
         agsi_key="",
         qdb_statement_timeout_ms=10_000,
@@ -123,6 +124,41 @@ def override():
 
     yield apply
     _override(**saved)
+
+
+@pytest.fixture(autouse=True)
+def offline_markets(monkeypatch):
+    """Aucun test ne télécharge le cours du bitcoin ni des ETF : réponses vides par défaut
+    (un test qui en a besoin remplace ces fonctions à son tour)."""
+    from energy_briefing.sources import coingecko, yahoo_etf
+
+    monkeypatch.setattr(coingecko, "fetch", lambda *a, **k: [])
+    monkeypatch.setattr(yahoo_etf, "fetch", lambda *a, **k: [])
+
+
+def wait_views(timeout: float = 10) -> None:
+    """Attend que les vues matérialisées aient intégré les dernières écritures de leur table."""
+    wait_applied(timeout)
+    deadline = time.monotonic() + timeout
+    while True:
+        rows = db.query(
+            "SELECT view_name, view_status, refresh_base_table_txn, base_table_txn "
+            "FROM materialized_views()",
+            admin=True,
+        )
+        if all(r["refresh_base_table_txn"] >= r["base_table_txn"] for r in rows):
+            wait_applied(timeout)  # la vue est elle-même une table WAL
+            return
+        assert time.monotonic() < deadline, f"vues non rafraîchies : {rows}"
+        time.sleep(0.05)
+
+
+def drop_all() -> None:
+    """Supprime toutes les tables : les vues matérialisées d'abord (DROP TABLE les refuse)."""
+    rows = db.query("SELECT table_name, matView FROM tables() ORDER BY matView DESC", admin=True)
+    for row in rows:
+        kind = "MATERIALIZED VIEW" if row["matView"] else "TABLE"
+        db.query(f'DROP {kind} "{row["table_name"]}"', admin=True)
 
 
 def wait_applied(timeout: float = 10) -> None:

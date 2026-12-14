@@ -27,6 +27,8 @@ x-app-env: &app-env
   POWER_ZONES: ${POWER_ZONES:-FR,DE}
   STORAGE_COUNTRIES: ${STORAGE_COUNTRIES:-FR,DE,EU}
   NEWS_SKIP_FEEDS: ${NEWS_SKIP_FEEDS:-} # flux RSS refusés au VPS (403), par nom
+  # Cours des ETF (Yahoo, non redistribuable) : décision de Fanny, voir DEPLOYMENT.md.
+  PUBLISH_ETF: ${PUBLISH_ETF:-false}
 
 services:
   questdb:
@@ -109,6 +111,23 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  stream:
+    # Flux temps réel du bitcoin : WebSocket de Kraken, Coinbase et Bitstamp -> QuestDB, en
+    # continu (des dizaines de lignes par seconde). Écrit dans la base : compte administrateur.
+    # Connexions sortantes seulement (aucun port ouvert). Redémarre seul s'il s'arrête.
+    image: marche-data:latest
+    command: ["uv", "run", "--no-sync", "energy", "stream"]
+    environment:
+      <<: *app-env
+      QDB_ADMIN_USER: ${QDB_ADMIN_USER:-admin}
+      QDB_ADMIN_PASSWORD: ${QDB_ADMIN_PASSWORD:?à définir dans .env}
+    depends_on:
+      questdb:
+        condition: service_healthy
+    stop_grace_period: 15s # dernier lot écrit avant l'arrêt
+    restart: unless-stopped
+    logging: *logging
+
   jobs:
     # Tâches ponctuelles lancées par la crontab du VPS (scripts/job.sh) : ingestion, point du
     # jour, sauvegarde. Même image que le site, mais avec le compte administrateur de QuestDB.
@@ -120,6 +139,7 @@ services:
       QDB_ADMIN_PASSWORD: ${QDB_ADMIN_PASSWORD:?à définir dans .env}
       AGSI_API_KEY: ${AGSI_API_KEY:-}
       ENTSOE_TOKEN: ${ENTSOE_TOKEN:-}
+      COINGECKO_API_KEY: ${COINGECKO_API_KEY:-}
       LLM_REASONING_BRIEF: ${LLM_REASONING_BRIEF:-}
     volumes:
       - ./backups:/app/backups

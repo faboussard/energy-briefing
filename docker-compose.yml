@@ -55,6 +55,17 @@ services:
       - questdb
     restart: unless-stopped
 
+  stream:
+    # Flux temps réel du bitcoin (energy stream). En local, « uv run energy stream » suffit.
+    profiles: [full]
+    build: .
+    command: ["uv", "run", "--no-sync", "energy", "stream"]
+    environment:
+      QDB_HOST: questdb
+    depends_on:
+      - questdb
+    restart: unless-stopped
+
   web:
     # La page « Le Point Énergie », même image que le serveur MCP, en lecture seule.
     profiles: [full]

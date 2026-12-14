@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Point Énergie</title>
-<meta name="description" content="Point quotidien des marchés européens de l'électricité et du gaz, avec un assistant qui interroge les données.">
+<meta name="description" content="Point quotidien des marchés européens de l'électricité et du gaz, le bitcoin en direct et une sélection d'ETF, avec un assistant qui interroge les données.">
 <style>
   /* Polices servies par le site (licence OFL, voir /fonts) : aucune requête vers Google,
      donc pas d'adresse IP des visiteurs transmise à un tiers (RGPD). */
@@ -27,6 +27,9 @@
     --de: #eb6834;
     --eu: #1baf7a;
     --gas: #6250d6;
+    --btc: #c77c02;
+    --up: #13795b;
+    --down: #b4232a;
     --radius: 16px;
     --shadow: 0 1px 2px rgba(17, 17, 16, .04), 0 1px 1px rgba(17, 17, 16, .02);
     --sans: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -254,6 +257,38 @@
   .feed .news li, .feed .news li:last-child { padding: 14px 0; border-bottom: 1px solid var(--border); }
   .feed .news li:nth-last-child(-n+2):nth-child(odd), .feed .news li:last-child { border-bottom: 0; }
 
+  /* Rubrique « Bitcoin » */
+  .pill .dot.off { background: var(--ink-3); }
+  .pill .dot.live { animation: pulse 2s infinite; }
+  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(12, 163, 12, .45); } 50% { box-shadow: 0 0 0 5px rgba(12, 163, 12, 0); } }
+  .stack { display: grid; gap: 20px; margin-top: 20px; }
+  .stack > .compare { margin-bottom: 0; }
+  .stack > .charts { margin-bottom: 0; }
+  .pipeline { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+  .pipeline h3 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
+  .pipeline .label { display: block; margin-bottom: 4px; }
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
+  .flow span { background: var(--muted); border-radius: 8px; padding: 4px 8px; }
+  .flow b { font-weight: 600; }
+  .flow i { font-style: normal; color: var(--ink-3); }
+  .figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin: 0; }
+  .figures div { border-top: 1px solid var(--border); padding-top: 10px; }
+  .figures dt { font-size: 12.5px; color: var(--ink-3); }
+  .figures dd { margin: 2px 0 0; font-size: 20px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .credit { font-size: 12.5px; color: var(--ink-3); margin: 14px 0 0; }
+
+  /* Rubrique « ETF » */
+  .etf-card { padding: 8px 20px 16px; overflow-x: auto; }
+  .etf-card table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+  .etf-card th, .etf-card td { padding: 10px 8px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .etf-card th:first-child, .etf-card td:first-child { text-align: left; white-space: normal; }
+  .etf-card thead th { font-size: 12px; font-weight: 500; color: var(--ink-3); }
+  .etf-card tr.family th { text-align: left; padding-top: 18px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+  .etf-card .sym { font: 500 11.5px var(--mono); color: var(--ink-2); background: var(--muted); border-radius: 5px; padding: 1px 5px; margin-left: 6px; }
+  .etf-card .up { color: var(--up); }
+  .etf-card .down { color: var(--down); }
+  .etf-card .note { font-size: 12.5px; color: var(--ink-3); margin: 12px 0 0; }
+
   footer { margin: 48px 0 0; padding: 20px 0 40px; border-top: 1px solid var(--border); font-size: 13px; color: var(--ink-3); }
   footer p { margin: 0 0 6px; max-width: 90ch; }
   footer strong { color: var(--ink-2); font-weight: 500; }
@@ -312,6 +347,8 @@
     .stories { grid-template-columns: minmax(0, 1fr); }
     .story.featured { grid-column: auto; }
     .feed .news { grid-template-columns: minmax(0, 1fr); }
+    .figures { grid-template-columns: minmax(0, 1fr); }
+    .etf-card .opt { display: none; } /* écran étroit : séance et 1 an seulement */
     /* Le menu latéral devient une rangée de pastilles qui défile */
     .sidenav { position: static; flex-direction: row; overflow-x: auto; gap: 6px; margin: -8px 0 4px; padding-bottom: 4px; }
     .sidenav .group { margin: 0; }
@@ -346,6 +383,8 @@
     <nav class="tabs" aria-label="Rubriques">
       <a href="#aujourdhui" data-view="today">Aujourd'hui</a>
       <a href="#marches" data-view="markets">Marchés</a>
+      <a href="#bitcoin" data-view="bitcoin">Bitcoin</a>
+      <a href="#etf" data-view="etf">ETF</a>
       <a href="#actualites" data-view="news">Actualités</a>
     </nav>
     <span class="date" id="today"></span>
@@ -362,7 +401,7 @@
     <section class="hero">
       <span class="pill"><span class="dot"></span><span id="freshness">Données de marché du jour</span></span>
       <h1>L'électricité et le gaz, résumés chaque matin.</h1>
-      <p>Prix day-ahead de l'électricité, stockages de gaz et actualités, analysés par un modèle open source qui tourne en local et interroge les données en direct.</p>
+      <p>Prix day-ahead de l'électricité, stockages de gaz et actualités, avec le bitcoin en direct et une sélection d'ETF, analysés par un modèle open source qui tourne en local et interroge les données en direct.</p>
     </section>
 
     <section class="tiles" id="tiles" aria-label="Chiffres clés"></section>
@@ -441,6 +480,49 @@
     </div>
   </div>
 
+  <!-- ===================== Bitcoin ===================== -->
+  <div class="view" id="view-bitcoin" data-view="bitcoin" hidden>
+    <header class="view-head">
+      <span class="pill"><span class="dot" id="btc-dot"></span><span id="btc-status">Flux en direct</span></span>
+      <h1>Bitcoin</h1>
+      <p>Chaque transaction de Kraken, Coinbase et Bitstamp, reçue en direct et agrégée à la minute dans QuestDB, avec le cours quotidien sur un an. La page se met à jour chaque minute.</p>
+    </header>
+    <section class="tiles" id="btc-tiles" aria-label="Chiffres clés du bitcoin"></section>
+    <div class="stack">
+      <section class="compare card" id="btc-intraday-card">
+        <div class="top">
+          <div><h3>Dernières 24 heures, par plateforme</h3><p class="sub" id="btc-intraday-sub"></p></div>
+          <div class="segmented" role="group" aria-label="Devise" id="btc-pair-switch"></div>
+        </div>
+        <figure class="chart" id="chart-btc-intraday"></figure>
+      </section>
+      <div class="charts">
+        <figure class="chart card wide" id="chart-btc-daily"></figure>
+        <figure class="chart card" id="chart-btc-activity"></figure>
+        <section class="pipeline card" id="btc-pipeline"></section>
+      </div>
+    </div>
+    <p class="credit">Cours quotidien : <a href="https://www.coingecko.com" target="_blank" rel="noopener">Data provided by CoinGecko</a>. Transactions : flux publics de Kraken, Coinbase et Bitstamp. Données de marché, pas un conseil d'investissement.</p>
+  </div>
+
+  <!-- ===================== ETF ===================== -->
+  <div class="view" id="view-etf" data-view="etf" hidden>
+    <header class="view-head">
+      <h1>ETF</h1>
+      <p>Neuf fonds cotés suivis chaque jour : énergie, bitcoin et grands indices. Cours de clôture dans la devise de cotation, donnée indicative (Yahoo Finance).</p>
+    </header>
+    <section class="etf-card card" id="etf-table"><p class="empty">Chargement…</p></section>
+    <div class="stack">
+      <section class="compare card" id="etf-perf">
+        <div class="top">
+          <div><h3>Performance sur un an</h3><p class="sub">Base 100 il y a un an (ou à la première cotation)</p></div>
+          <div class="segmented" role="group" aria-label="Famille d'ETF" id="etf-family-switch"></div>
+        </div>
+        <figure class="chart" id="chart-etf"></figure>
+      </section>
+    </div>
+  </div>
+
   <!-- ===================== Actualités ===================== -->
   <div class="view" id="view-news" data-view="news" hidden>
     <header class="view-head">
@@ -456,6 +538,7 @@
   <footer>
     <p><strong>Sources.</strong> Prix day-ahead de l'électricité : Bundesnetzagentur | SMARD.de via Energy-Charts (CC BY 4.0) ou ENTSO-E Transparency Platform.
       Stockages de gaz : GIE AGSI+. Prix du gaz : TTF, moyenne mensuelle (ICE Futures Europe), Insee, série 010767333, Licence Ouverte 2.0. Actualités : flux RSS gratuits de médias spécialisés (Connaissance des Énergies, Révolution Énergétique, L'EnerGeek, Clean Energy Wire, Energy Monitor, LNG Prime, OilPrice.com, World Nuclear News, The Guardian) et de grands médias, filtrés sur l'énergie (Le Monde, Le Figaro, Le Parisien, franceinfo, BFM, Libération, L'Express, 20 Minutes, Reporterre), avec liens vers les articles d'origine, dont certains sont réservés aux abonnés.</p>
+    <p><strong>Bitcoin.</strong> Transactions en direct des API publiques de Kraken, Coinbase et Bitstamp ; cours quotidien : <a href="https://www.coingecko.com" target="_blank" rel="noopener">Data provided by CoinGecko</a>.<span id="footer-etf"> ETF : cours de clôture Yahoo Finance, donnée indicative.</span></p>
     <p>Le point du jour et les réponses de l'assistant sont générés par un modèle de langage à partir de chiffres calculés en SQL sur QuestDB. Ils ne constituent ni une prévision ni un conseil en investissement.</p>
   </footer>
 </main>
@@ -490,12 +573,16 @@
 
 <script>
 const ZONE_NAMES = { FR: "France", DE: "Allemagne", EU: "Union européenne" };
-const COLORS = { FR: "var(--fr)", DE: "var(--de)", EU: "var(--eu)", GAS: "var(--gas)" };
+const COLORS = { FR: "var(--fr)", DE: "var(--de)", EU: "var(--eu)", GAS: "var(--gas)", BTC: "var(--btc)" };
+// Plateformes du flux bitcoin et séries des ETF : la même palette, dans un ordre fixe.
+const VENUE_COLORS = { Kraken: "var(--gas)", Coinbase: "var(--fr)", Bitstamp: "var(--eu)" };
+const PALETTE = ["var(--fr)", "var(--de)", "var(--eu)", "var(--gas)"];
 const SUGGESTIONS = [
   "Quel est le prix de l'électricité demain en France ?",
   "Combien coûte le gaz en ce moment ?",
   "Où en sont les stockages de gaz par rapport à l'an dernier ?",
   "Quels sujets font le plus parler dans l'énergie cette semaine ?",
+  "Où en est le bitcoin cette semaine ?",
 ];
 const nf1 = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 const nf0 = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
@@ -568,6 +655,14 @@ function renderTiles(s) {
   for (const st of s.storage.filter((x) => x.country === "FR" || x.country === "EU")) {
     box.append(tile(`Stockages ${st.country === "EU" ? "UE" : st.country}`, frDate(st.gas_day), null,
                     nf1.format(st.full_pct), "%", { value: st.change_vs_1_year_pt, unit: " pt", label: "sur un an" }));
+  }
+  // Bitcoin : variation sur 24 h si le flux en direct couvre la journée, sinon sur 7 jours.
+  const b = s.bitcoin;
+  if (b && b.price_eur != null) {
+    const day = b.change_24h_eur_pct != null;
+    box.append(tile("Bitcoin", b.live ? "en direct" : "cours du jour", COLORS.BTC,
+                    nf0.format(b.price_eur), "€",
+                    { value: day ? b.change_24h_eur_pct : b.change_7d_eur_pct, unit: " %", label: day ? "sur 24 h" : "sur 7 jours" }));
   }
   const fr = s.power.find((p) => p.zone === "FR");
   if (fr && fr.tomorrow) {
@@ -968,9 +1063,190 @@ function initCompare(market, allowed) {
   return showCompare(market, metrics[0][0]);
 }
 
+/* ---------- Bitcoin ---------- */
+const hm = (t) => t.slice(11).replace(":", "h");
+const minuteLong = (t) => `${frDate(t.slice(0, 10), { weekday: "short", day: "numeric", month: "short" })}, ${hm(t)}`;
+let btcPair = "BTC-EUR";
+
+function renderBitcoin(data) {
+  const { facts: f, live } = data;
+  const on = live && live.live;
+  document.getElementById("btc-dot").className = "dot" + (on ? " live" : " off");
+  document.getElementById("btc-status").textContent = on
+    ? `En direct · dernière transaction à ${hm(live.last_trade)}`
+    : "Flux en direct arrêté · cours quotidien CoinGecko";
+  const box = document.getElementById("btc-tiles");
+  box.replaceChildren();
+  for (const [cur, sym, pair] of [["eur", "€", "BTC-EUR"], ["usd", "$", "BTC-USD"]]) {
+    if (f[`price_${cur}`] == null) continue;
+    const day = f[`change_24h_${cur}_pct`] != null;
+    box.append(tile("Bitcoin", `${sym}${on ? ", en direct" : ""}`, COLORS.BTC,
+                    nf0.format(f[`price_${cur}`]), sym,
+                    { value: day ? f[`change_24h_${cur}_pct`] : f[`change_7d_${cur}_pct`], unit: " %", label: day ? "sur 24 h" : "sur 7 jours" }));
+  }
+  if (on) {
+    // Fenêtre réelle des statistiques : moins de 24 h si le flux tourne depuis peu.
+    const h = live.window_hours;
+    const win = h >= 23.5 ? "24 h" : h >= 1 ? `${nf1.format(h)} h` : `${Math.max(1, Math.round(h * 60))} min`;
+    const pairs = Object.values(live.pairs);
+    const sum = (k) => pairs.reduce((a, p) => a + (p[k] || 0), 0);
+    box.append(tile("Transactions", win, null, nf0.format(sum("trades_24h")), ""),
+               tile("Volume", win, null, nf1.format(sum("volume_24h_btc")), "BTC"));
+    const usd = live.pairs["BTC-USD"];
+    if (usd && usd.spread_bps != null) box.append(tile("Achat-vente", "Kraken", null, nf1.format(usd.spread_bps), "pt de base"));
+    if (usd && usd.gap_between_venues != null) box.append(tile("Entre plateformes", "écart", null, nf0.format(usd.gap_between_venues), "$"));
+  }
+  if (!box.children.length) throw new Error("aucun cours du bitcoin");
+}
+
+function renderPipeline(p) {
+  const box = document.getElementById("btc-pipeline");
+  box.replaceChildren();
+  const head = el("div");
+  head.append(el("span", { class: "label" }, "Sous le capot"), el("h3", {}, "Un flux de données en continu, 100 % open source"));
+  const flow = el("div", { class: "flow", "aria-label": "Chaîne de traitement" });
+  ["WebSocket · 3 plateformes", "QuestDB · lots d'une seconde", "Vues matérialisées · 1 min", "Parquet · journées closes"].forEach((step, k) => {
+    if (k) flow.append(el("i", { "aria-hidden": "true" }, "→"));
+    const [a, b] = step.split(" · "); const s = el("span"); s.append(el("b", {}, a), document.createTextNode(" · " + b)); flow.append(s);
+  });
+  const dl = el("dl", { class: "figures" });
+  const rows = p.tables.crypto_trades.rows + p.tables.crypto_quotes.rows;
+  const items = [
+    ["Messages par seconde", nf1.format(p.messages_per_s), "5 dernières minutes"],
+    ["Lignes en base", nf0.format(rows), "transactions + carnet d'ordres"],
+    ["Transactions reçues", nf0.format(p.trades_total), p.since ? `depuis le ${minuteLong(p.since)}` : ""],
+    ["Mises à jour du carnet", nf0.format(p.quotes_total), "meilleurs prix Kraken"],
+  ];
+  for (const [label, value, hint] of items) {
+    const d = el("div"); const dt = el("dt", {}, label);
+    d.append(dt, el("dd", {}, value));
+    if (hint) d.append(el("dt", {}, hint));
+    dl.append(d);
+  }
+  box.append(head, flow, dl);
+}
+
+async function loadBtcIntraday() {
+  document.querySelectorAll("#btc-pair-switch button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.pair === btcPair)));
+  const data = await getJSON(`/api/bitcoin/intraday?pair=${btcPair}&hours=24`);
+  const sym = btcPair === "BTC-EUR" ? "€" : "$";
+  document.getElementById("btc-intraday-sub").textContent =
+    `Prix moyen pondéré par les volumes, par tranche de ${data.step === "5m" ? "5" : "15"} minutes, en ${sym === "€" ? "euros" : "dollars"} · heure de Paris`;
+  draw("chart-btc-intraday", {
+    title: `Bitcoin, 24 dernières heures (${btcPair})`, titleless: true,
+    series: Object.entries(data.series).map(([venue, pts]) => ({ name: venue, color: VENUE_COLORS[venue] || "var(--ink-2)", points: pts })),
+    xFormat: hm, xLong: minuteLong, unit: sym, valueFormat: nf0.format,
+  });
+}
+
+function initBtcSwitch() {
+  const box = document.getElementById("btc-pair-switch");
+  for (const [pair, label] of [["BTC-EUR", "En euros"], ["BTC-USD", "En dollars"]]) {
+    const b = el("button", { type: "button", "data-pair": pair, "aria-pressed": "false" }, label);
+    b.addEventListener("click", () => { btcPair = pair; section("chart-btc-intraday", loadBtcIntraday); });
+    box.append(b);
+  }
+}
+
+/** Une requête pour trois blocs (vignettes, cours quotidien, coulisses) ; chacun échoue seul. */
+function loadBitcoin() {
+  const data = getJSON("/api/bitcoin");
+  return Promise.all([
+    section("btc-tiles", async () => renderBitcoin(await data)),
+    section("btc-pipeline", async () => renderPipeline((await data).pipeline)),
+    section("chart-btc-daily", async () => drawBtcDaily(await data)),
+  ]);
+}
+
+function drawBtcDaily(data) {
+  draw("chart-btc-daily", {
+    title: "Cours quotidien du bitcoin",
+    subtitle: "En euros, sur un an · Data provided by CoinGecko",
+    series: [{ name: "Bitcoin", color: COLORS.BTC, points: data.daily.EUR }],
+    xFormat: (d) => frDate(d, { month: "short", year: "2-digit" }), xLong: (d) => frDate(d, { day: "numeric", month: "long", year: "numeric" }),
+    unit: "€", valueFormat: nf0.format,
+  });
+}
+
+async function loadBtcActivity() {
+  const data = await getJSON("/api/bitcoin/activity?hours=48");
+  draw("chart-btc-activity", {
+    title: "Transactions reçues par heure",
+    subtitle: "Par plateforme, 48 dernières heures · heure de Paris",
+    series: Object.entries(data.trades).map(([venue, pts]) => ({ name: venue, color: VENUE_COLORS[venue] || "var(--ink-2)", points: pts })),
+    xFormat: hm, xLong: minuteLong, unit: "transactions", valueFormat: nf0.format,
+  });
+}
+
+/* ---------- ETF ---------- */
+const pctCell = (v, opt = false) => {
+  const cls = (v > 0 ? "up" : v < 0 ? "down" : "") + (opt ? " opt" : "");
+  return el("td", { class: cls.trim() }, v == null ? "—" : `${arrow(v)} ${signed(v)} %`);
+};
+
+function renderEtfTable(summary) {
+  const box = document.getElementById("etf-table");
+  box.replaceChildren();
+  if (!summary || !summary.etfs) { box.append(el("p", { class: "empty" }, UNAVAILABLE)); return; }
+  const table = el("table");
+  const head = el("tr");
+  for (const [h, opt] of [["ETF"], ["Clôture"], ["Séance"], ["1 mois", 1], ["Depuis le 1er janv.", 1], ["1 an"]]) {
+    head.append(el("th", { scope: "col", ...(opt ? { class: "opt" } : {}) }, h));
+  }
+  const thead = el("thead"); thead.append(head);
+  const tbody = el("tbody");
+  let family = null, latest = "";
+  for (const e of summary.etfs) {
+    if (e.family !== family) {
+      family = e.family;
+      const tr = el("tr", { class: "family" }); tr.append(el("th", { colspan: "6", scope: "colgroup" }, family)); tbody.append(tr);
+    }
+    if (e.last_session > latest) latest = e.last_session;
+    const tr = el("tr");
+    const name = el("td"); name.append(document.createTextNode(e.name), el("span", { class: "sym" }, e.symbol));
+    const money = new Intl.NumberFormat("fr-FR", { style: "currency", currency: e.currency || "USD" });
+    tr.append(name, el("td", {}, money.format(e.close)), pctCell(e.change_1d_pct), pctCell(e.change_1m_pct, true),
+              pctCell(e.change_ytd_pct, true), pctCell(e.change_1y_pct));
+    tbody.append(tr);
+  }
+  const note = el("p", { class: "note" }, `Dernière séance : ${frDate(latest, { weekday: "long", day: "numeric", month: "long" })}. ` +
+    "Une séance encore ouverte affiche un cours provisoire, remplacé par la clôture à la mise à jour suivante. Source : Yahoo Finance, donnée indicative.");
+  table.append(thead, tbody);
+  box.append(table, note);
+}
+
+function initEtfPerf(summary, history) {
+  const families = [...new Set(summary.etfs.map((e) => e.family))];
+  const box = document.getElementById("etf-family-switch");
+  const show = (family) => {
+    box.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.family === family)));
+    const etfs = summary.etfs.filter((e) => e.family === family);
+    draw("chart-etf", {
+      title: `ETF ${family} : performance sur un an`, titleless: true,
+      series: etfs.map((e, k) => ({ name: `${e.name} (${e.symbol})`, short: e.symbol, color: PALETTE[k % PALETTE.length], points: history[e.symbol] || [] })),
+      xFormat: (d) => frDate(d, { month: "short", year: "2-digit" }), xLong: (d) => frDate(d, { day: "numeric", month: "long", year: "numeric" }),
+      unit: "(base 100)",
+    });
+  };
+  for (const f of families) {
+    const b = el("button", { type: "button", "data-family": f, "aria-pressed": "false" }, f);
+    b.addEventListener("click", () => show(f));
+    box.append(b);
+  }
+  show(families[0]);
+}
+
 /* ---------- Rubriques et menu des marchés ---------- */
-const VIEWS = { aujourdhui: "today", marches: "markets", actualites: "news" };
-const VIEW_TITLES = { today: "Point Énergie", markets: "Marchés · Point Énergie", news: "Actualités · Point Énergie" };
+const VIEWS = { aujourdhui: "today", marches: "markets", bitcoin: "bitcoin", etf: "etf", actualites: "news" };
+const VIEW_TITLES = {
+  today: "Point Énergie", markets: "Marchés · Point Énergie", bitcoin: "Bitcoin · Point Énergie",
+  etf: "ETF · Point Énergie", news: "Actualités · Point Énergie",
+};
+// Rubriques hors « Marchés » proposées aussi dans les raccourcis de l'accueil (si présentes).
+const EXTRA_SHORTCUTS = [
+  { href: "#bitcoin", name: "Bitcoin", desc: "Cours en direct, trois plateformes", color: "var(--btc)" },
+  { href: "#etf", name: "ETF", desc: "Énergie, bitcoin, grands indices", color: "var(--de)" },
+];
 const marketSections = () => [...document.querySelectorAll(".market[data-market]")];
 let currentView = null;
 
@@ -1004,6 +1280,15 @@ function buildMarketNav() {
     txt.append(el("div", { class: "name" }, m.dataset.name), el("div", { class: "desc" }, m.dataset.desc || ""));
     const chev = el("span", { class: "chev", "aria-hidden": "true" }, "→");
     sc.append(swatch(), txt, chev);
+    shortcuts.append(sc);
+  }
+  for (const x of EXTRA_SHORTCUTS) {
+    if (!document.querySelector(`.tabs a[href="${x.href}"]`)) continue; // rubrique retirée
+    const sc = el("a", { href: x.href });
+    const k = el("span", { class: "swatch" }); k.style.background = x.color;
+    const txt = el("div");
+    txt.append(el("div", { class: "name" }, x.name), el("div", { class: "desc" }, x.desc));
+    sc.append(k, txt, el("span", { class: "chev", "aria-hidden": "true" }, "→"));
     shortcuts.append(sc);
   }
   // Repère dans le menu le graphique en cours de lecture (le plus haut des graphiques visibles).
@@ -1089,6 +1374,11 @@ async function main() {
   });
   if (config.model) document.getElementById("model-badge").textContent = `${config.model} · local · MCP`;
   if (!config.publish_ttf) document.getElementById("chart-gas").remove();
+  if (!config.publish_etf) {
+    // Cours des ETF non publiés sur ce site : la rubrique disparaît (onglet, vue, mention).
+    for (const id of ["view-etf", "footer-etf"]) document.getElementById(id)?.remove();
+    document.querySelector('.tabs a[data-view="etf"]')?.remove();
+  }
   // Comparaison sans indicateur publié pour ce marché : on retire le bloc avant de construire le menu.
   for (const market of ["power", "gas"]) {
     if (!COMPARE.some(([m, , , mk]) => mk === market && config.compare_metrics.includes(m))) document.getElementById(`compare-${market}`).remove();
@@ -1112,8 +1402,24 @@ async function main() {
   const history = getJSON("/api/history");
   const topStories = getJSON("/api/top-stories");
 
+  // Bitcoin : relu chaque minute tant que la rubrique est ouverte (les routes gardent 60 s).
+  initBtcSwitch();
+  setInterval(() => {
+    if (currentView !== "bitcoin" || document.hidden) return;
+    loadBitcoin();
+    section("chart-btc-intraday", loadBtcIntraday);
+  }, 60_000);
+
   await Promise.all([
     section("tiles", async () => renderTiles(await getJSON("/api/snapshot"))),
+    loadBitcoin(),
+    section("chart-btc-intraday", loadBtcIntraday),
+    section("chart-btc-activity", loadBtcActivity),
+    config.publish_etf && section("etf-table", async () => {
+      const data = await getJSON("/api/etf");
+      renderEtfTable(data.summary);
+      await section("chart-etf", () => initEtfPerf(data.summary, data.history));
+    }),
     section("briefing", async () => renderBriefing(await getJSON("/api/briefing"))),
     section("top-stories", async () => renderTopStories(await topStories)),
     section("stories", async () => renderStoryGrid(await topStories)),

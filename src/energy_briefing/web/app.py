@@ -125,6 +125,7 @@ def config() -> dict:
         "local": local,
         "zones": list(settings.power_zones),
         "publish_ttf": settings.publish_ttf,
+        "publish_etf": settings.publish_etf,
         "compare_metrics": facts.published_metrics(),
         "chat_enabled": settings.chat_enabled,
     }
@@ -310,3 +311,46 @@ def storage(days: int = Query(90, ge=7, le=365)) -> dict:
             {"day": r["ts"].date().isoformat(), "full_pct": r["full_pct"]}
         )
     return result
+
+
+# --- Bitcoin ---------------------------------------------------------------------------------
+# Le flux en direct arrive en continu : le cache de 60 s des routes fait office de rythme de
+# rafraîchissement (la page relit ces routes chaque minute tant que la rubrique est ouverte).
+
+
+@app.get("/api/bitcoin")
+@cached
+def bitcoin() -> dict:
+    """Chiffres du jour, état du flux en direct et cours quotidien sur un an (EUR et USD)."""
+    return {
+        "facts": facts.bitcoin_facts(),
+        "live": facts.bitcoin_live(),
+        "pipeline": facts.pipeline_stats(),
+        "daily": {c: facts.bitcoin_daily(c, 365) for c in ("EUR", "USD")},
+    }
+
+
+@app.get("/api/bitcoin/intraday")
+@cached
+def bitcoin_intraday(
+    pair: Literal["BTC-EUR", "BTC-USD"] = "BTC-EUR", hours: int = Query(24, ge=1, le=72)
+) -> dict:
+    step = "5m" if hours <= 24 else "15m"
+    return {"pair": pair, "step": step, "series": facts.bitcoin_intraday(pair, hours, step)}
+
+
+@app.get("/api/bitcoin/activity")
+@cached
+def bitcoin_activity(hours: int = Query(48, ge=1, le=168)) -> dict:
+    return facts.bitcoin_activity(hours)
+
+
+# --- ETF -------------------------------------------------------------------------------------
+
+
+@app.get("/api/etf")
+@cached
+def etf(days: int = Query(365, ge=30, le=1825)) -> dict:
+    if not settings.publish_etf:  # source non redistribuable : rien n'est envoyé
+        raise HTTPException(404, "Cours des ETF non publiés.")
+    return {"summary": facts.etf_facts(), "history": facts.etf_history(days)}

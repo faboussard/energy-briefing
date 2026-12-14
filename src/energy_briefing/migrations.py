@@ -137,6 +137,91 @@ MIGRATIONS: list[tuple[int, str, list[str | AddColumn]]] = [
             """,
         ],
     ),
+    (
+        4,
+        "bitcoin (flux temps réel, cours quotidien) et ETF",
+        [
+            # Chaque transaction reçue en direct des plateformes (stream.py). Volume : de
+            # l'ordre de 100 000 lignes par jour. Partition par jour et TTL : QuestDB supprime
+            # seul les journées de plus de 30 jours ; les bougies d'une minute (vue
+            # matérialisée ci-dessous) restent. trade_id : numéro de la transaction chez la
+            # plateforme, pour ne pas doubler une transaction renvoyée après une reconnexion.
+            """
+            CREATE TABLE IF NOT EXISTS crypto_trades (
+                ts TIMESTAMP,
+                venue SYMBOL,
+                pair SYMBOL,
+                side SYMBOL,
+                price DOUBLE,
+                qty DOUBLE,
+                trade_id LONG
+            ) TIMESTAMP(ts) PARTITION BY DAY TTL 30 DAYS WAL
+            DEDUP UPSERT KEYS(ts, venue, pair, trade_id)
+            """,
+            # Meilleur prix acheteur (bid) et vendeur (ask) du carnet d'ordres, à chaque
+            # changement : des dizaines de lignes par seconde, plusieurs millions par jour.
+            # Pas de déduplication (coûteuse à ce débit, et sans objet : pas de renvoi).
+            """
+            CREATE TABLE IF NOT EXISTS crypto_quotes (
+                ts TIMESTAMP,
+                venue SYMBOL,
+                pair SYMBOL,
+                bid DOUBLE,
+                bid_qty DOUBLE,
+                ask DOUBLE,
+                ask_qty DOUBLE
+            ) TIMESTAMP(ts) PARTITION BY DAY TTL 7 DAYS WAL
+            """,
+            # Vues matérialisées : QuestDB tient ces agrégats à jour à chaque écriture, le site
+            # lit 1 440 lignes par jour et par plateforme au lieu de millions. On garde la
+            # somme prix x quantité (notional) plutôt que le prix moyen pondéré : elle
+            # s'additionne, donc se ré-agrège à toute échelle (5 min, 1 h, 1 jour).
+            """
+            CREATE MATERIALIZED VIEW IF NOT EXISTS crypto_trades_1m AS (
+                SELECT ts, venue, pair,
+                       first(price) open, max(price) high, min(price) low, last(price) close,
+                       sum(qty) volume, sum(price * qty) notional, count() trades
+                FROM crypto_trades
+                SAMPLE BY 1m
+            ) PARTITION BY MONTH
+            """,
+            """
+            CREATE MATERIALIZED VIEW IF NOT EXISTS crypto_quotes_1m AS (
+                SELECT ts, venue, pair,
+                       avg((ask - bid) / ((ask + bid) / 2) * 10000) spread_bps,
+                       last((ask + bid) / 2) mid,
+                       count() updates
+                FROM crypto_quotes
+                SAMPLE BY 1m
+            ) PARTITION BY MONTH
+            """,
+            # Cours quotidien (CoinGecko) : l'historique d'un an, et la référence quand le
+            # flux est arrêté. currency : EUR ou USD.
+            """
+            CREATE TABLE IF NOT EXISTS crypto_daily (
+                ts TIMESTAMP,
+                asset SYMBOL,
+                currency SYMBOL,
+                price DOUBLE,
+                market_cap DOUBLE,
+                volume DOUBLE,
+                source SYMBOL
+            ) TIMESTAMP(ts) PARTITION BY YEAR WAL
+            DEDUP UPSERT KEYS(ts, asset, currency)
+            """,
+            # Clôture quotidienne des ETF suivis (sources/yahoo_etf.py), dans leur devise.
+            """
+            CREATE TABLE IF NOT EXISTS etf_prices (
+                ts TIMESTAMP,
+                symbol SYMBOL,
+                close DOUBLE,
+                currency SYMBOL,
+                source SYMBOL
+            ) TIMESTAMP(ts) PARTITION BY YEAR WAL
+            DEDUP UPSERT KEYS(ts, symbol)
+            """,
+        ],
+    ),
 ]
 
 # Table sans horodatage désigné, donc sans WAL : une insertion y est visible immédiatement

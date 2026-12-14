@@ -124,8 +124,8 @@ C="docker compose -f docker-compose.prod.yml"
 $C up -d --build questdb            # la base d'abord
 scripts/job.sh backfill             # tout l'historique depuis 2015 (environ 5 min)
 scripts/job.sh ingest --days 10     # actualités et stockages récents
-$C up -d                            # site + Caddy (le certificat HTTPS arrive en 1 min)
-$C ps                               # questdb et web : « healthy »
+$C up -d                            # site, flux bitcoin et Caddy (certificat HTTPS en 1 min)
+$C ps                               # questdb et web : « healthy » ; stream : « running »
 curl -I https://marche-data.fr      # 200, avec strict-transport-security
 ```
 
@@ -280,12 +280,39 @@ arrive si l'ingestion ou le point du jour de 7 h échoue, ou si le disque dépas
 | État des services | `docker compose -f docker-compose.prod.yml ps` |
 | Journaux du site | `docker compose -f docker-compose.prod.yml logs -f web` |
 | Journaux des tâches | `tail -f logs/daily.log` |
+| Flux bitcoin en direct | `$C logs -f stream` : une ligne par minute (messages reçus par plateforme, lignes écrites, perdues) |
 | Mise à jour du code | `git pull` (ou `rsync` § 4), puis `docker compose -f docker-compose.prod.yml up -d --build` |
 | Couper l'assistant | `CHAT_ENABLED=false` dans `.env`, puis `up -d` |
 | Flux RSS refusé (403 dans le journal `news`) | ajouter son nom (celui de `sources/news.py`) à `NEWS_SKIP_FEEDS` dans `.env`, séparé par des virgules, puis `up -d` |
 | Console QuestDB | depuis le PC : `ssh -L 9001:127.0.0.1:9000 deploy@marche-data.fr`, puis http://127.0.0.1:9001 (identifiant `admin`, mot de passe `QDB_ADMIN_PASSWORD`) |
 
 Les journaux Docker sont au format JSON avec rotation (3 × 10 Mo par service).
+
+## 11. Bitcoin en temps réel et ETF
+
+**Le flux** (`stream`, toujours en marche) reçoit chaque transaction de Kraken, Coinbase et
+Bitstamp, et chaque changement du meilleur prix de Kraken : de l'ordre de 50 à 150 messages
+par seconde, plusieurs millions de lignes par jour. Connexions sortantes seulement : aucun
+port à ouvrir. Une plateforme qui coupe est reconnectée seule ; si QuestDB redémarre, les
+lignes attendent en mémoire.
+
+**Place sur le disque** : QuestDB supprime seul les transactions de plus de 30 jours et le
+carnet de plus de 7 jours (TTL). Chaque jour, `energy ingest` convertit les journées closes
+au format Parquet, compressé. Estimation : environ 1 Go au plus en régime établi, à vérifier
+la première semaine avec `df -h /` (l'alerte `scripts/job.sh disk` prévient à 80 %). Les
+bougies d'une minute (`crypto_trades_1m`, quelques milliers de lignes par jour) restent.
+
+Pour réduire la rétention si le disque est petit (exemple : 3 jours de carnet), dans la
+console QuestDB (§ 10) : `ALTER TABLE crypto_quotes SET TTL 3 DAYS`.
+
+**Cours quotidien** : CoinGecko, sans clé (un an d'historique). La mention « Data provided by
+CoinGecko » avec lien est obligatoire : elle figure sur la page Bitcoin et en pied de page.
+
+**ETF : décision de publication.** Aucune source gratuite trouvée n'autorise la republication
+des cours d'ETF. Yahoo Finance (utilisé ici) l'interdit dans ses conditions, comme pour le TTF.
+Le site les affiche seulement avec `PUBLISH_ETF=true` dans `.env` (défaut : `false`, la page
+ETF disparaît). Pour couper en cas de demande de retrait : `PUBLISH_ETF=false`, puis
+`docker compose -f docker-compose.prod.yml up -d`.
 
 ## Ce que voit le public
 
@@ -305,6 +332,9 @@ Les journaux Docker sont au format JSON avec rotation (3 × 10 Mo par service).
 - Prix du gaz Yahoo : ni publié ni même téléchargé (`PUBLISH_TTF=false`).
 - Surveillance externe (UptimeRobot...) : `HEAD /` répond 200 (et non 405).
 - Clé AGSI : envoyée en en-tête, jamais suivie sur une redirection, masquée (`***`) dans les messages d'erreur du journal.
+- Bitcoin : agrégats seulement (prix moyen pondéré, volumes, nombre de transactions), jamais
+  les transactions brutes ; mention CoinGecko visible.
+- ETF : seulement si `PUBLISH_ETF=true` (§ 11) ; sinon ni téléchargés ni affichés.
 - Images Docker à version fixe (`questdb:10.2.0`, `caddy:2.11.9-alpine`) : une mise à jour
   est un choix, pas une surprise. Pour monter de version : changer le numéro, puis
   `docker compose -f docker-compose.prod.yml up -d`.

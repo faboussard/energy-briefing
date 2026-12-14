@@ -6,6 +6,7 @@ daily    ingest puis brief (la tâche planifiée chaque matin)
 backup   sauvegarde les données non rechargeables (points du jour, actualités, journal)
 restore  les recharge depuis une sauvegarde
 mcp      lance le serveur MCP (stdio, ou HTTP avec --http pour un client distant)
+stream   flux temps réel du bitcoin (WebSocket des plateformes -> QuestDB), en continu
 web      lance la page web
 """
 
@@ -51,6 +52,8 @@ def main() -> None:
     p.add_argument("--http", action="store_true", help="transport HTTP (client MCP distant)")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8001)
+
+    sub.add_parser("stream", help="flux temps réel du bitcoin vers QuestDB (service permanent)")
 
     p = sub.add_parser("web", help="page web")
     p.add_argument("--host", default="127.0.0.1")
@@ -102,6 +105,12 @@ def main() -> None:
         from energy_briefing import mcp_server
 
         mcp_server.run(http=args.http, host=args.host, port=args.port)
+    elif args.command == "stream":
+        import asyncio
+
+        from energy_briefing import stream
+
+        asyncio.run(stream.run(log=lambda m: print(m, flush=True)))
     elif args.command == "web":
         import uvicorn
 

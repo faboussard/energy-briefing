@@ -17,10 +17,19 @@ import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 
-from energy_briefing import db
+from energy_briefing import archive, db
 from energy_briefing.config import settings
 from energy_briefing.facts import paris_today
-from energy_briefing.sources import agsi, energy_charts, entsoe, insee, news, yahoo_ttf
+from energy_briefing.sources import (
+    agsi,
+    coingecko,
+    energy_charts,
+    entsoe,
+    insee,
+    news,
+    yahoo_etf,
+    yahoo_ttf,
+)
 
 OK, PARTIAL, ERROR, SKIPPED = "ok", "partial", "error", "skipped"
 
@@ -109,6 +118,33 @@ def _fetch_power(zone: str, first: date, last: date) -> list[dict]:
     return energy_charts.fetch(zone, first, last)
 
 
+def _bitcoin_daily(journal: "Journal", first: date, last: date) -> None:
+    """Cours quotidien du bitcoin (CoinGecko), en euros et en dollars : un an au plus."""
+    days = min((last - first).days + 1, coingecko.MAX_DAYS)
+    for currency in ("EUR", "USD"):
+
+        def daily(currency=currency):
+            rows = coingecko.fetch(days, currency, api_key=settings.coingecko_api_key)
+            return db.write_rows("crypto_daily", rows, symbols=("asset", "currency", "source"))
+
+        journal.step(
+            f"btc_{currency}", coingecko.SOURCE, last - timedelta(days=days - 1), last, daily
+        )
+
+
+def _etfs(journal: "Journal", first: date, last: date) -> None:
+    """Clôtures des ETF (Yahoo, non redistribuable) : seulement si PUBLISH_ETF=true."""
+    if not settings.publish_etf:
+        return
+    for symbol, _, _ in yahoo_etf.ETFS:
+
+        def closes(symbol=symbol):
+            rows = yahoo_etf.fetch(symbol, first, last)
+            return db.write_rows("etf_prices", rows, symbols=("symbol", "currency", "source"))
+
+        journal.step(f"etf_{symbol}", yahoo_etf.SOURCE, first, last, closes)
+
+
 def run(days: int = 10, today: date | None = None, log=None) -> Journal:
     """Charge les `days` derniers jours (et les prix de demain s'ils sont publiés)."""
     today = today or paris_today()
@@ -166,6 +202,11 @@ def run(days: int = 10, today: date | None = None, log=None) -> Journal:
         return db.write_rows("news", rows, symbols=("source", "lang")), "; ".join(errors)
 
     journal.step("news", news.SOURCE, today, today, articles)
+
+    _bitcoin_daily(journal, start, today)
+    _etfs(journal, start, today)
+    # Journées closes du flux bitcoin -> Parquet (lignes écrites = journées converties).
+    journal.step("parquet", "questdb", today, today, lambda: archive.to_parquet(today))
     return journal
 
 
@@ -237,4 +278,7 @@ def backfill(since: date, today: date | None = None, log=print) -> Journal:
 
             journal.step(f"storage_{country}", agsi.SOURCE, first, last, storage)
             first = last + timedelta(days=1)
+
+    _bitcoin_daily(journal, today - timedelta(days=coingecko.MAX_DAYS), today)
+    _etfs(journal, since, today)
     return journal

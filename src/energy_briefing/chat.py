@@ -30,7 +30,9 @@ MAX_TOOL_ROUNDS = 6
 # Garde-fou : un chiffre avec son unité (« 65,2 €/MWh », « 58 % », « 12 TWh »). Un petit modèle
 # répond parfois de mémoire, sans appeler d'outil, avec un chiffre inventé. Les dates ne sont
 # pas visées : elles n'ont pas d'unité.
-FIGURE = re.compile(r"\d+(?:[.,]\d+)?\s*(?:€|%|eur\b|[kmgt]wh\b|gw\b|mw\b|points?\b|pt\b)", re.I)
+FIGURE = re.compile(
+    r"\d+(?:[.,]\d+)?\s*(?:€|\$|%|eur\b|usd\b|btc\b|[kmgt]wh\b|gw\b|mw\b|points?\b|pt\b)", re.I
+)
 UNGROUNDED = (
     "Tu as donné des chiffres sans appeler d'outil : ils ne viennent pas de la base. "
     "Appelle d'abord l'outil adapté, puis réponds uniquement avec ses résultats."
@@ -41,8 +43,8 @@ MAX_TOOL_OUTPUT = 12_000  # caractères : un petit modèle se perd dans les long
 
 SYSTEM_PROMPT = """\
 Tu es l'assistant du « Point Énergie », spécialiste des marchés européens de l'électricité
-et du gaz. Nous sommes le {today} (heure de Paris) ; demain est le {tomorrow}. Tu réponds en
-français, de façon courte, précise et chiffrée.
+et du gaz, qui suit aussi le bitcoin et quelques ETF. Nous sommes le {today} (heure de
+Paris) ; demain est le {tomorrow}. Tu réponds en français, de façon courte, précise et chiffrée.
 
 Tu as accès à une base de données de marché par des outils :
 - market_snapshot : la vue d'ensemble du jour (à appeler en premier, SANS paramètre, pour
@@ -53,6 +55,8 @@ Tu as accès à une base de données de marché par des outils :
   par mot-clé ; cherche aussi le mot anglais (gas, LNG, nuclear, power) ;
 - gas_monthly_prices : prix du gaz TTF en moyenne mensuelle (Insee), avec l'historique ;
 - latest_briefing : le point du jour rédigé ;
+- bitcoin_market : cours du bitcoin (euros, dollars), variations, activité en direct ;
+- etf_prices : cours des ETF suivis et leurs variations (si publiés) ;
 {sql_tools}
 
 Lexique :
@@ -61,13 +65,17 @@ Lexique :
 - TTF : marché de gros du gaz aux Pays-Bas, référence européenne.
 - PEG : Point d'Échange de Gaz, le marché de gros du gaz en France.
 - Stockages : taux de remplissage des réserves de gaz, en % de la capacité.
+- ETF : fonds coté en bourse qui suit un indice (énergie, bitcoin, grands indices).
+- Écart achat-vente (spread) : différence entre meilleur prix vendeur et acheteur, en
+  points de base (1 point de base = 0,01 %).
 
 Règles :
 - N'utilise que les chiffres renvoyés par les outils, sans faire de calcul : les écarts
   (change_..._pct, change_..._pt) sont déjà calculés.
 - Si tu ne trouves pas une information, dis « je ne trouve pas cette information dans les
   données », sans affirmer qu'elle n'existe pas ou qu'elle n'est pas publiée. N'invente rien.
-- Unités : €/MWh pour les prix, % pour les stockages. Nombres à la française (280,2),
+- Unités : €/MWh pour l'électricité et le gaz, % pour les stockages, € ou $ pour le bitcoin
+  et les ETF (dans leur devise). Nombres à la française (280,2),
   dates en toutes lettres (3 décembre 2026).
 - Pour une question « pourquoi », cherche les actualités (search_news, mot-clé « gaz »,
   « électricité », « nucléaire »...). Ne cite QUE des causes écrites dans le titre ou le
@@ -115,7 +123,7 @@ def openai_tools(mcp_tools) -> list[dict]:
 # Le SDK MCP ne transmet au serveur lancé qu'une poignée de variables système (PATH, HOME...).
 # Sans cette liste, en conteneur (pas de fichier .env), le serveur MCP ignorerait l'adresse et
 # le mot de passe de QuestDB. Les clés d'API (modèle, AGSI) ne lui sont pas utiles : non passées.
-MCP_ENV_PREFIXES = ("QDB_", "PUBLISH_TTF", "POWER_ZONES", "STORAGE_COUNTRIES")
+MCP_ENV_PREFIXES = ("QDB_", "PUBLISH_TTF", "PUBLISH_ETF", "POWER_ZONES", "STORAGE_COUNTRIES")
 
 
 def mcp_env() -> dict[str, str]:

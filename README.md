@@ -5,7 +5,10 @@ assistant qui répond aux questions en interrogeant les données en direct. Le t
 par un **modèle de langage open source** ; tous les chiffres sont calculés en SQL.
 
 - **Données** : prix day-ahead de l'électricité (France, Allemagne) depuis 2015, remplissage des stockages de gaz (France, Allemagne, UE) depuis 2015, actualités
-  énergie françaises et internationales.
+  énergie françaises et internationales, **bitcoin en temps réel** (chaque transaction de
+  Kraken, Coinbase et Bitstamp, plusieurs millions de lignes par jour) et une sélection d'ETF.
+- **Temps réel** : flux WebSocket -> QuestDB (ILP) -> vues matérialisées d'une minute ->
+  archive Parquet, uniquement avec des outils libres.
 - **Stockage** : [QuestDB](https://questdb.io), base de données de séries temporelles.
 - **Assistant** : un serveur [MCP](https://modelcontextprotocol.io) en lecture seule sur
   QuestDB, piloté par un modèle open source (Qwen3 en local via [Ollama](https://ollama.com),
@@ -23,8 +26,15 @@ flowchart LR
         IN[Insee<br/>TTF mensuel]
         YH[Yahoo<br/>TTF indicatif, local]
         RSS[18 flux RSS<br/>FR + international]
+        CG[CoinGecko<br/>bitcoin quotidien]
+        ETF[Yahoo<br/>ETF, si PUBLISH_ETF]
+    end
+    subgraph Temps réel
+        WS[Kraken, Coinbase, Bitstamp<br/>WebSocket]
     end
     Sources -->|energy ingest / backfill<br/>ILP sur HTTP| Q[(QuestDB)]
+    WS -->|energy stream<br/>lots d'une seconde, ILP| Q
+    Q -->|vues matérialisées 1 min<br/>TTL, Parquet| Q
     Q -->|faits calculés en SQL| B[energy brief]
     B --> L[Modèle de langage<br/>API compatible OpenAI]
     L -->|point du jour| Q
@@ -68,6 +78,7 @@ AI Endpoints, Mistral…) avec sa clé `LLM_API_KEY`. Le code ne change pas.
 | `uv run energy daily` | ingest + brief, la tâche du matin ([crontab d'exemple](scripts/crontab.example)) |
 | `uv run energy mcp [--http]` | serveur MCP seul (stdio, ou HTTP sur le port 8001) |
 | `uv run energy web` | site + assistant |
+| `uv run energy stream` | flux temps réel du bitcoin vers QuestDB (service permanent) |
 | `uv run pytest` / `uv run ruff check .` | tests (dont intégration sur un QuestDB jetable, environ 15 s) / lint |
 | `uv run pytest -m "not integration"` | tests rapides seuls, sans Docker |
 
@@ -85,6 +96,10 @@ Le serveur MCP se branche aussi sur Claude Code :
 | `src/energy_briefing/sources/agsi.py` | Stockages de gaz par pays et UE via GIE AGSI+. |
 | `src/energy_briefing/sources/yahoo_ttf.py` | Clôtures TTF via Yahoo Finance (indicatif, non officiel). |
 | `src/energy_briefing/sources/insee.py` | TTF, moyenne mensuelle depuis avril 2015 (Insee, série 010767333, Licence Ouverte 2.0) : le prix du gaz publié sur le site. |
+| `src/energy_briefing/sources/coingecko.py` | Cours quotidien du bitcoin en euros et en dollars (un an, sans clé ; mention « Data provided by CoinGecko »). |
+| `src/energy_briefing/sources/yahoo_etf.py` | Clôtures des 9 ETF suivis (énergie, bitcoin, grands indices), seulement si `PUBLISH_ETF=true`. |
+| `src/energy_briefing/stream.py` | Flux temps réel : une connexion WebSocket par plateforme (reconnexion automatique), lignes normalisées, écriture ILP par lots d'une seconde, tampon en mémoire si la base ne répond plus. |
+| `src/energy_briefing/archive.py` | Conversion des journées closes du flux au format Parquet ; statistiques de stockage pour le site. |
 | `src/energy_briefing/sources/news.py` | 18 flux RSS gratuits : médias spécialisés, et grands médias généralistes filtrés sur l'énergie. Titre, chapô, lien, langue. |
 | `src/energy_briefing/stories.py` | « Les sujets qui font parler » : regroupe les titres qui parlent du même événement (similarité cosinus TF-IDF), classés par nombre de médias. Filtre énergie des flux généralistes. |
 | `src/energy_briefing/migrations.py` | Liste ordonnée des évolutions du schéma (tables, colonnes). |
@@ -116,6 +131,9 @@ Le serveur MCP se branche aussi sur Claude Code :
 | Stockages de gaz | [GIE AGSI+](https://agsi.gie.eu) | 2011 → (chargé depuis 2015) | journalière | gratuit avec clé, citer la source |
 | Gaz TTF, moyenne mensuelle | [Insee](https://www.insee.fr/fr/statistiques/serie/010767333), série 010767333 (ICE Futures Europe, contrat du mois suivant) | 04/2015 → | mensuelle, publiée vers la fin du mois suivant | Licence Ouverte 2.0 : republication autorisée avec « Source : Insee » et la date de mise à jour |
 | Gaz TTF | Yahoo Finance (`TTF=F`, contrat coté au NYMEX) | 10/2017 → | clôture quotidienne | **non officiel, redistribution interdite** : collecté pour l'usage local, jamais publié (`PUBLISH_TTF=false` par défaut) |
+| Bitcoin, transactions | API WebSocket publiques de [Kraken](https://docs.kraken.com), [Coinbase Exchange](https://docs.cdp.coinbase.com/exchange) et [Bitstamp](https://www.bitstamp.net/websocket/v2/) | depuis le lancement du flux (transactions : 30 jours, carnet : 7 jours ; bougies d'une minute : sans limite) | chaque transaction, chaque changement du meilleur prix (Kraken) | données de marché publiques, sans clé ; le site n'affiche que des agrégats |
+| Bitcoin, cours quotidien | [CoinGecko](https://www.coingecko.com) | 365 jours (limite de l'API sans clé) | quotidienne (0 h UTC) | gratuit, mention « Data provided by CoinGecko » avec lien obligatoire |
+| ETF (9 fonds) | Yahoo Finance | 2015 → (2024 pour les ETF bitcoin) | clôture quotidienne | **redistribution interdite par les conditions de Yahoo** : publié seulement si `PUBLISH_ETF=true` (décision de l'éditrice du site) |
 | Actualités | Spécialisés : Connaissance des Énergies, Révolution Énergétique, L'EnerGeek, Le Monde Énergies, Clean Energy Wire, Energy Monitor, LNG Prime, World Nuclear News, The Guardian. Généralistes, filtrés sur l'énergie : OilPrice.com, Le Figaro, Le Parisien, franceinfo, BFM, Libération, L'Express, 20 Minutes, Reporterre | flux du moment | — | titre, chapô et lien seulement ; certains articles des grands médias sont réservés aux abonnés. Le fil du site ne montre que les spécialisés ; tous comptent pour « les sujets qui font parler » |
 
 Le prix du gaz français (PEG) n'est pas suivi : aucun prix quotidien n'est à la fois gratuit et
@@ -230,6 +248,11 @@ d'environnement.
 - « Les sujets qui font parler » : regroupement par mots des titres, sans modèle de langage.
   Deux sujets voisins (deux annonces nucléaires du même discours) peuvent être fusionnés.
 - Limites et cache de l'assistant public en mémoire : ils repartent de zéro au redémarrage du site.
+- Bitcoin : les statistiques « sur 24 h » et la variation sur 24 h n'apparaissent qu'après
+  24 h de flux ; avant, le site affiche la durée réellement couverte. Le cours quotidien
+  CoinGecko ne remonte qu'à un an (API sans clé).
+- ETF : aucune source gratuite trouvée qui autorise la republication (Stooq protège désormais
+  ses fichiers par un test anti-robot, que le projet ne contourne pas).
 
 Mise en ligne : [DEPLOYMENT.md](DEPLOYMENT.md) (`docker-compose.prod.yml`, `deploy/Caddyfile`).
 La suite ( nouvelles sources, périodes au choix sur les graphiques,

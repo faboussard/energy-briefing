@@ -67,6 +67,13 @@ class Settings:
     # Le TTF de Yahoo Finance n'est pas redistribuable : il n'est téléchargé et publié (site,
     # point du jour, assistant) que si PUBLISH_TTF=true, en local seulement.
     publish_ttf: bool = field(default_factory=lambda: _env("PUBLISH_TTF", "false") == "true")
+    # Cours des ETF : même source (Yahoo), mêmes conditions. Téléchargés et publiés (page ETF,
+    # point du jour, assistant) seulement si PUBLISH_ETF=true : coupés en une ligne au besoin.
+    publish_etf: bool = field(default_factory=lambda: _env("PUBLISH_ETF", "false") == "true")
+    # CoinGecko : sans clé, l'API publique suffit (un an d'historique). Clé « Demo » gratuite
+    # facultative (moins de refus pour limite de débit). Mention « Data provided by CoinGecko »
+    # avec lien obligatoire sur le site.
+    coingecko_api_key: str = field(default_factory=lambda: _env("COINGECKO_API_KEY"))
 
     # Modèle de langage : n'importe quelle API compatible OpenAI.
     # En local : Ollama (http://127.0.0.1:11434/v1). En ligne : OVHcloud AI Endpoints

@@ -8,13 +8,17 @@ Les journées sont celles de Paris : une journée de livraison d'électricité c
 à minuit heure locale (23 h UTC en hiver), d'où ALIGN TO CALENDAR TIME ZONE.
 """
 
+import logging
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
+
+import psycopg
 
 from energy_briefing import db, stories
 from energy_briefing.config import settings
 
 PARIS = ZoneInfo("Europe/Paris")
+log = logging.getLogger("energy_briefing.facts")
 
 
 def paris_today() -> date:
@@ -33,6 +37,16 @@ def _pct(new: float | None, old: float | None) -> float | None:
 
 def _r(value: float | None, digits: int = 1) -> float | None:
     return None if value is None else round(value, digits)
+
+
+def trend(pct: float | None) -> str | None:
+    """-29.7 -> « baisse de 29,7 % » : le sens écrit en toutes lettres. Un petit modèle se
+    trompe parfois de sens devant un nombre signé (« en hausse de 29,7 % » pour -29,7)."""
+    if pct is None:
+        return None
+    if pct == 0:
+        return "stable (0,0 %)"
+    return f"{'hausse' if pct > 0 else 'baisse'} de {abs(pct):.1f} %".replace(".", ",")
 
 
 def paris_midnight_utc(day: date) -> datetime:
@@ -337,6 +351,16 @@ def top_stories(days: int = 7, limit: int = 6) -> list[dict]:
     return result
 
 
+def _optional(compute, label: str) -> dict:
+    """Bloc facultatif du point du jour (bitcoin, ETF) : une table absente ou une base qui
+    échoue sur ce bloc ne doit pas priver le site et le point du jour de tout le reste."""
+    try:
+        return compute()
+    except psycopg.Error as exc:
+        log.warning("%s indisponible : %s", label, exc)
+        return {}
+
+
 def snapshot(today: date | None = None) -> dict:
     today = today or paris_today()
     return {
@@ -350,6 +374,9 @@ def snapshot(today: date | None = None) -> dict:
             {k: v for k, v in story.items() if k != "articles"} for story in top_stories()
         ],
         "news": recent_news(),
+        "bitcoin": _optional(bitcoin_facts, "bitcoin"),
+        # ETF : source non redistribuable, seulement si PUBLISH_ETF=true.
+        "etf": _optional(etf_facts, "ETF") if settings.publish_etf else {},
     }
 
 
@@ -450,3 +477,295 @@ def weekly_storage(country: str) -> list[tuple[str, float]]:
         (country,),
     )
     return [(r["ts"].date().isoformat(), round(r["v"], 2)) for r in rows]
+
+
+# --- Bitcoin ---------------------------------------------------------------------------------
+# Deux sources : le flux en direct des plateformes (stream.py, tables crypto_trades/quotes et
+# leurs vues d'une minute) et le cours quotidien de CoinGecko (crypto_daily), qui sert
+# d'historique et de repli quand le flux est arrêté.
+
+VENUE_NAMES = {"kraken": "Kraken", "coinbase": "Coinbase", "bitstamp": "Bitstamp"}
+CRYPTO_PAIRS = ("BTC-EUR", "BTC-USD")
+LIVE_MAX_AGE_MIN = 10  # au-delà, le flux est jugé arrêté : on revient au cours quotidien
+STEPS = ("1m", "5m", "15m", "1h")  # pas autorisés (insérés tels quels dans SAMPLE BY)
+
+
+def _paris_minute(ts: datetime) -> str:
+    """« 2026-12-14 15:05 », heure de Paris : trié dans l'ordre chronologique."""
+    return ts.replace(tzinfo=UTC).astimezone(PARIS).strftime("%Y-%m-%d %H:%M")
+
+
+def _vwap_by_pair(since_min: int, until_min: int = 0) -> dict[str, float]:
+    """Prix moyen pondéré par les volumes, toutes plateformes, entre deux instants passés
+    (en minutes avant maintenant). Plus robuste que le dernier prix d'une seule plateforme."""
+    rows = db.query(
+        "SELECT pair, sum(notional) / sum(volume) vwap FROM crypto_trades_1m "
+        "WHERE ts >= dateadd('m', %s, now()) AND ts < dateadd('m', %s, now()) GROUP BY pair",
+        (-since_min, -until_min),
+    )
+    return {r["pair"]: r["vwap"] for r in rows if r["vwap"] is not None}
+
+
+def bitcoin_live() -> dict:
+    """État du flux en direct : derniers prix par plateforme, activité et écarts sur 24 h."""
+    last = db.query(
+        "SELECT ts, venue, pair, price FROM crypto_trades LATEST ON ts PARTITION BY venue, pair"
+    )
+    if not last:
+        return {}
+    newest = max(r["ts"] for r in last)
+    age_min = (datetime.now(UTC).replace(tzinfo=None) - newest).total_seconds() / 60
+    now_vwap, ago_vwap = _vwap_by_pair(5), _vwap_by_pair(24 * 60 + 5, 24 * 60 - 5)
+    day = {
+        r["pair"]: r
+        for r in db.query(
+            "SELECT pair, sum(volume) volume, sum(trades) trades, min(low) low, max(high) high, "
+            "min(ts) first FROM crypto_trades_1m WHERE ts >= dateadd('h', -24, now()) "
+            "GROUP BY pair"
+        )
+    }
+    # Durée réellement couverte par les statistiques « 24 h » : moins de 24 h si le flux
+    # tourne depuis peu (ou a été arrêté). Affichée telle quelle, jamais arrondie à 24 h.
+    first = min((r["first"] for r in day.values()), default=newest)
+    window_h = min(24.0, round((newest - first).total_seconds() / 3600 + 1 / 60, 1))
+    spreads = {
+        r["pair"]: r["spread"]
+        for r in db.query(
+            "SELECT pair, avg(spread_bps) spread FROM crypto_quotes_1m "
+            "WHERE ts >= dateadd('h', -1, now()) GROUP BY pair"
+        )
+    }
+    pairs = {}
+    for pair in CRYPTO_PAIRS:
+        venues = [r for r in last if r["pair"] == pair]
+        # Écart entre plateformes : seulement celles qui ont traité dans les 5 dernières minutes.
+        recent = [r["price"] for r in venues if (newest - r["ts"]).total_seconds() <= 300]
+        mid = now_vwap.get(pair)
+        stats = day.get(pair, {})
+        pairs[pair] = {
+            "price": _r(mid, 0),
+            "change_24h_pct": _pct(mid, ago_vwap.get(pair)),
+            "high_24h": _r(stats.get("high"), 0),
+            "low_24h": _r(stats.get("low"), 0),
+            "volume_24h_btc": _r(stats.get("volume"), 1),
+            "trades_24h": stats.get("trades"),
+            "spread_bps": _r(spreads.get(pair), 2),
+            "gap_between_venues": _r(max(recent) - min(recent), 0) if len(recent) > 1 else None,
+            "venues": {
+                VENUE_NAMES.get(r["venue"], r["venue"]): {
+                    "price": _r(r["price"], 0),
+                    "last_trade": _paris_minute(r["ts"]),
+                }
+                for r in venues
+            },
+        }
+    return {
+        "last_trade": _paris_minute(newest),
+        "age_minutes": round(age_min, 1),
+        "live": age_min <= LIVE_MAX_AGE_MIN,
+        "window_hours": window_h,
+        "pairs": pairs,
+    }
+
+
+def bitcoin_daily(currency: str = "EUR", days: int = 365) -> list[tuple[str, float]]:
+    """Cours quotidien (CoinGecko, 0 h UTC ; le jour en cours : dernière valeur connue)."""
+    rows = db.query(
+        "SELECT ts, price FROM crypto_daily WHERE asset = 'BTC' AND currency = %s "
+        "AND ts >= dateadd('d', %s, now()) ORDER BY ts",
+        (currency, -days),
+    )
+    return [(r["ts"].date().isoformat(), round(r["price"])) for r in rows]
+
+
+def bitcoin_facts() -> dict:
+    """Le bitcoin pour le point du jour et l'assistant : prix et écarts déjà calculés.
+
+    Prix et variation sur 24 h : flux en direct s'il tourne (la variation sur 24 h seulement
+    s'il a 24 h d'historique), sinon dernier cours quotidien, sans variation sur 24 h.
+    Variations sur 7 et 30 jours : face au cours quotidien (0 h UTC) d'il y a 7 et 30 jours.
+    """
+    daily = {c: bitcoin_daily(c, 40) for c in ("EUR", "USD")}
+    live = bitcoin_live()
+    if not daily["EUR"] and not live:
+        return {}
+    facts: dict = {"asset": "bitcoin (BTC)"}
+    for currency, pair in (("EUR", "BTC-EUR"), ("USD", "BTC-USD")):
+        series = daily[currency]
+        stream = live.get("pairs", {}).get(pair, {}) if live.get("live") else {}
+        price = stream.get("price") or (series[-1][1] if series else None)
+        by_day = dict(series)
+        ref = series[-1][0] if series else None
+
+        def before(days: int, by_day=by_day, ref=ref):
+            if not ref:
+                return None
+            return by_day.get((date.fromisoformat(ref) - timedelta(days=days)).isoformat())
+
+        key = currency.lower()
+        facts[f"price_{key}"] = price
+        facts[f"change_24h_{key}_pct"] = stream.get("change_24h_pct")
+        facts[f"change_7d_{key}_pct"] = _pct(price, before(7))
+        facts[f"change_30d_{key}_pct"] = _pct(price, before(30))
+    # Statistiques sur 24 h : seulement si le flux couvre vraiment la journée écoulée.
+    if live.get("live") and live["window_hours"] >= 23.5:
+        eur = live["pairs"]["BTC-EUR"]
+        facts["high_24h_eur"], facts["low_24h_eur"] = eur["high_24h"], eur["low_24h"]
+        pairs = live["pairs"].values()
+        facts["volume_24h_btc"] = _r(sum(p["volume_24h_btc"] or 0 for p in pairs), 1)
+        facts["trades_24h"] = sum(p["trades_24h"] or 0 for p in pairs)
+    facts["live"] = bool(live.get("live"))  # flux en direct actif (sinon : cours quotidien)
+    if live.get("live"):
+        facts["source"] = "transactions en direct de Kraken, Coinbase et Bitstamp ; CoinGecko"
+        facts["as_of"] = live["last_trade"]
+    else:
+        facts["source"] = "CoinGecko (cours quotidien)"
+        facts["as_of"] = daily["EUR"][-1][0] if daily["EUR"] else None
+    # Le modèle lit mal null : une variation absente n'est pas transmise.
+    return {k: v for k, v in facts.items() if v is not None}
+
+
+def bitcoin_intraday(pair: str = "BTC-EUR", hours: int = 24, step: str = "5m") -> dict:
+    """Prix moyen pondéré par plateforme, au pas `step`, sur les `hours` dernières heures."""
+    if step not in STEPS:
+        raise ValueError(f"pas inconnu : {step}")
+    rows = db.query(
+        "SELECT ts, venue, sum(notional) / sum(volume) vwap FROM crypto_trades_1m "
+        f"WHERE pair = %s AND ts >= dateadd('h', %s, now()) SAMPLE BY {step} ORDER BY ts",
+        (pair, -hours),
+    )
+    series: dict[str, list] = {}
+    for r in rows:
+        if r["vwap"] is not None:
+            name = VENUE_NAMES.get(r["venue"], r["venue"])
+            series.setdefault(name, []).append([_paris_minute(r["ts"]), round(r["vwap"], 1)])
+    return series
+
+
+def bitcoin_activity(hours: int = 48) -> dict:
+    """Messages reçus par heure : transactions par plateforme, mises à jour du carnet Kraken."""
+    trades = db.query(
+        "SELECT ts, venue, sum(trades) n FROM crypto_trades_1m "
+        "WHERE ts >= dateadd('h', %s, now()) SAMPLE BY 1h ORDER BY ts",
+        (-hours,),
+    )
+    quotes = db.query(
+        "SELECT ts, sum(updates) n FROM crypto_quotes_1m "
+        "WHERE ts >= dateadd('h', %s, now()) SAMPLE BY 1h ORDER BY ts",
+        (-hours,),
+    )
+    result: dict[str, list] = {}
+    for r in trades:
+        name = VENUE_NAMES.get(r["venue"], r["venue"])
+        result.setdefault(name, []).append([_paris_minute(r["ts"]), r["n"]])
+    return {
+        "trades": result,
+        "quotes": [[_paris_minute(r["ts"]), r["n"]] for r in quotes],
+    }
+
+
+def pipeline_stats() -> dict:
+    """Le flux en chiffres, pour le site : volumes reçus, débit, lignes gardées."""
+    from energy_briefing import archive  # évite un import circulaire au chargement
+
+    totals = db.query(
+        "SELECT min(ts) since, sum(trades) trades FROM crypto_trades_1m"
+    )  # depuis le début du flux : les bougies restent après le TTL des transactions
+    quotes = db.query("SELECT sum(updates) n FROM crypto_quotes_1m")
+    recent = db.query(
+        "SELECT sum(trades) n FROM crypto_trades_1m "
+        "WHERE ts >= dateadd('m', -6, now()) AND ts < dateadd('m', -1, now())"
+    )
+    recent_q = db.query(
+        "SELECT sum(updates) n FROM crypto_quotes_1m "
+        "WHERE ts >= dateadd('m', -6, now()) AND ts < dateadd('m', -1, now())"
+    )
+    since = totals[0]["since"] if totals and totals[0]["since"] else None
+    per_5min = (recent[0]["n"] or 0 if recent else 0) + (recent_q[0]["n"] or 0 if recent_q else 0)
+    return {
+        "since": _paris_minute(since) if since else None,
+        "trades_total": (totals[0]["trades"] or 0) if totals else 0,
+        "quotes_total": (quotes[0]["n"] or 0) if quotes else 0,
+        "messages_per_s": round(per_5min / 300, 1),  # 5 minutes complètes
+        "tables": archive.storage_stats(),
+    }
+
+
+# --- ETF -------------------------------------------------------------------------------------
+
+
+def _close_on_or_before(series: list[tuple[date, float]], target: date) -> float | None:
+    """Dernière clôture connue à la date cible (week-ends et jours fériés : la veille)."""
+    value = None
+    for day, close in series:
+        if day > target:
+            break
+        value = close
+    return value
+
+
+def etf_facts() -> dict:
+    """Dernière clôture de chaque ETF et ses variations (1 jour, 1 mois, depuis le 1er janvier,
+    1 an), plus la plus forte hausse et la plus forte baisse de la séance : rien à calculer."""
+    from energy_briefing.sources.yahoo_etf import ETFS, FAMILIES
+
+    rows = db.query(
+        "SELECT ts, symbol, close, currency FROM etf_prices "
+        "WHERE ts >= dateadd('d', -400, now()) ORDER BY ts"
+    )
+    by_symbol: dict[str, list] = {}
+    currency: dict[str, str] = {}
+    for r in rows:
+        by_symbol.setdefault(r["symbol"], []).append((r["ts"].date(), r["close"]))
+        currency[r["symbol"]] = r["currency"]
+    items = []
+    for symbol, name, family in ETFS:
+        series = by_symbol.get(symbol)
+        if not series:
+            continue
+        last_day, last = series[-1]
+        prev = series[-2][1] if len(series) > 1 else None
+        year_end = _close_on_or_before(series, date(last_day.year - 1, 12, 31))
+        items.append(
+            {
+                "symbol": symbol,
+                "name": name,
+                "family": FAMILIES[family],
+                "currency": currency[symbol],
+                "last_session": last_day.isoformat(),
+                "close": _r(last, 2),
+                "change_1d_pct": _pct(last, prev),
+                "change_1m_pct": _pct(last, _close_on_or_before(series, last_day - timedelta(30))),
+                "change_ytd_pct": _pct(last, year_end),
+                "change_1y_pct": _pct(last, _close_on_or_before(series, last_day - timedelta(365))),
+            }
+        )
+    if not items:
+        return {}
+    moved = [i for i in items if i["change_1d_pct"] is not None]
+    pick = lambda i: {k: i[k] for k in ("symbol", "name", "change_1d_pct")}  # noqa: E731
+    # « Plus haute » et « plus basse » variation, et non « hausse » et « baisse » : un jour où
+    # tout monte, la plus basse variation reste une hausse.
+    return {
+        "source": "Yahoo Finance, cours de clôture (indicatif), dans la devise de cotation",
+        "etfs": items,
+        "highest_1d": pick(max(moved, key=lambda i: i["change_1d_pct"])) if moved else None,
+        "lowest_1d": pick(min(moved, key=lambda i: i["change_1d_pct"])) if moved else None,
+    }
+
+
+def etf_history(days: int = 365) -> dict:
+    """Performance comparée sur la période : chaque ETF en base 100 au début de la fenêtre
+    (ou à sa première cotation, pour un ETF plus jeune). Calculé ici, pas dans le navigateur."""
+    rows = db.query(
+        "SELECT ts, symbol, close FROM etf_prices WHERE ts >= dateadd('d', %s, now()) ORDER BY ts",
+        (-days,),
+    )
+    series: dict[str, list] = {}
+    base: dict[str, float] = {}
+    for r in rows:
+        first = base.setdefault(r["symbol"], r["close"])
+        series.setdefault(r["symbol"], []).append(
+            [r["ts"].date().isoformat(), round(r["close"] / first * 100, 2)]
+        )
+    return series
