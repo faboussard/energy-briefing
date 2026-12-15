@@ -20,6 +20,11 @@ par un **modèle de langage open source** ; tous les chiffres sont calculés en 
 
 ## Architecture
 
+![Infrastructure data de Point Marché : sources, ingestion Python, QuestDB, calcul et IA, diffusion](docs/infra-data.png)
+
+Image générée à partir de [docs/infra-data.html](docs/infra-data.html) (capture d'un navigateur
+en 1600 × 900, échelle 2). Le schéma détaillé :
+
 ```mermaid
 flowchart LR
     subgraph Sources gratuites

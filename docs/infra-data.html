@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Open Sans"; font-weight: 300 800;
+    src: url("../src/energy_briefing/web/static/fonts/open-sans.woff2") format("woff2"); }
+  @font-face { font-family: "Geist Mono"; font-weight: 100 900;
+    src: url("../src/energy_briefing/web/static/fonts/geist-mono.woff2") format("woff2"); }
+  :root { --brand: #1e0b5e; --brand-2: #3a1d96; --accent: #2ea3dc; --accent-ink: #13739f; --cta: #ffe100;
+          --ink: #2f3142; --ink-2: #555869; --ink-3: #868999; --border: #e1e3ea; --bg: #f4f5f7; --btc: #c77c02; }
+  * { box-sizing: border-box; margin: 0; }
+  body { position: relative; width: 1600px; height: 900px; background: var(--bg); font-family: "Open Sans", sans-serif; color: var(--ink); overflow: hidden; }
+  header { background: var(--brand); color: #fff; height: 118px; display: flex; align-items: center; gap: 22px; padding: 0 56px; }
+  header .name { font-size: 34px; font-weight: 800; text-transform: uppercase; letter-spacing: .01em; }
+  header .name span { font-weight: 300; }
+  header .sub { margin-left: auto; text-align: right; }
+  header .sub b { display: block; font-size: 27px; font-weight: 700; }
+  header .sub i { font-style: normal; font-size: 17px; color: rgba(255,255,255,.72); }
+  .tag { display: inline-block; background: var(--cta); color: #17171a; font-weight: 800; font-size: 15px; padding: 3px 10px; border-radius: 4px; margin-left: 8px; vertical-align: 3px; }
+
+  main { display: grid; grid-template-columns: 1fr 34px 1.05fr 34px 1.2fr 34px 1.05fr 34px 1fr; grid-template-rows: auto 1fr 1fr; column-gap: 0; row-gap: 14px; padding: 24px 40px 0; height: 684px; }
+  .head { font-size: 14px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); padding-left: 4px; }
+  .card { background: #fff; border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 1px 3px rgba(30,11,94,.06); padding: 16px 18px; display: flex; flex-direction: column; gap: 7px; }
+  .card h3 { font-size: 19px; font-weight: 700; line-height: 1.2; }
+  .card .kick { font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--brand-2); }
+  .card p, .card li { font-size: 14.5px; line-height: 1.42; color: var(--ink-2); }
+  .card ul { padding-left: 17px; display: flex; flex-direction: column; gap: 3px; }
+  .card code { font-family: "Geist Mono", monospace; font-size: 13px; color: var(--accent-ink); }
+  .rt { border-top: 4px solid var(--btc); }
+  .daily { border-top: 4px solid var(--accent); }
+  .core { border: 2px solid var(--brand); }
+  .core h3 { font-size: 24px; color: var(--brand); }
+  .metric { display: inline-block; background: #fff4d6; color: #7a4a00; font-weight: 700; font-size: 13.5px; border-radius: 999px; padding: 2px 10px; align-self: flex-start; }
+  .metric.blue { background: #e3f3fb; color: var(--accent-ink); }
+  .arrow { display: grid; place-items: center; }
+  .arrow svg { width: 30px; height: 30px; }
+  .span { grid-row: 2 / 4; }
+  .row2 { grid-row: 2; } .row3 { grid-row: 3; }
+  .rule { margin-top: auto; background: var(--brand); color: #fff; border-radius: 6px; padding: 9px 12px; font-size: 14px; font-weight: 600; line-height: 1.35; }
+  .rule b { color: var(--cta); }
+  footer { margin: 22px 40px 0; display: flex; gap: 12px; align-items: center; font-size: 15px; color: var(--ink-2); }
+  footer .pill { background: #fff; border: 1px solid var(--border); border-radius: 999px; padding: 6px 14px; font-weight: 600; color: var(--ink); }
+  footer .url { margin-left: auto; font-weight: 700; color: var(--brand); font-size: 17px; }
+</style>
+</head>
+<body>
+<header>
+  <svg width="58" height="58" viewBox="0 0 36 36" aria-hidden="true">
+    <rect width="36" height="36" rx="8" fill="#2ea3dc"/>
+    <path d="M7 25.5 13.5 18l5 4.5L27 11.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="27.5" cy="11" r="4" fill="#ffe100" stroke="#1e0b5e" stroke-width="1.6"/>
+  </svg>
+  <div class="name"><span>Point</span> Marché</div>
+  <div class="sub"><b>L'infrastructure data <span class="tag">100 % open source</span></b><i>Du flux brut au texte publié : chaque chiffre est calculé en SQL, le modèle met en mots</i></div>
+</header>
+
+<main>
+  <div class="head" style="grid-column:1">Sources</div>
+  <div class="head" style="grid-column:3">Ingestion · Python</div>
+  <div class="head" style="grid-column:5">Stockage</div>
+  <div class="head" style="grid-column:7">Calcul et IA</div>
+  <div class="head" style="grid-column:9">Diffusion</div>
+
+  <!-- Temps réel -->
+  <div class="card rt row2" style="grid-column:1">
+    <span class="kick">Temps réel</span>
+    <h3>Kraken · Coinbase · Bitstamp</h3>
+    <p>WebSocket publiques : chaque transaction bitcoin, et le meilleur prix achat/vente de Kraken.</p>
+    <span class="metric">60 à 150 messages/s</span>
+  </div>
+  <div class="arrow row2" style="grid-column:2"><svg viewBox="0 0 24 24" fill="none" stroke="#c77c02" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></svg></div>
+  <div class="card rt row2" style="grid-column:3">
+    <span class="kick">Service permanent</span>
+    <h3><code style="font-size:17px">energy stream</code></h3>
+    <ul>
+      <li>asyncio + websockets, une connexion par plateforme</li>
+      <li>Reconnexion avec backoff exponentiel</li>
+      <li>Écriture ILP par lots d'une seconde, tampon mémoire si la base tombe</li>
+    </ul>
+  </div>
+  <div class="arrow row2" style="grid-column:4"><svg viewBox="0 0 24 24" fill="none" stroke="#c77c02" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></svg></div>
+
+  <!-- Quotidien -->
+  <div class="card daily row3" style="grid-column:1">
+    <span class="kick">Chaque jour</span>
+    <h3>APIs publiques et open data</h3>
+    <ul>
+      <li>Électricité day-ahead : Energy-Charts, ENTSO-E</li>
+      <li>Gaz : GIE AGSI+, Insee</li>
+      <li>Bitcoin : CoinGecko · Or, ETF : Yahoo</li>
+      <li>18 flux RSS d'actualité</li>
+    </ul>
+  </div>
+  <div class="arrow row3" style="grid-column:2"><svg viewBox="0 0 24 24" fill="none" stroke="#2ea3dc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></svg></div>
+  <div class="card daily row3" style="grid-column:3">
+    <span class="kick">Tâches planifiées</span>
+    <h3><code style="font-size:17px">energy ingest</code></h3>
+    <ul>
+      <li>Retry HTTP, une source en panne n'arrête pas les autres</li>
+      <li>Journal de chaque étape en base</li>
+      <li>Historique rechargeable depuis 2015</li>
+    </ul>
+  </div>
+  <div class="arrow row3" style="grid-column:4"><svg viewBox="0 0 24 24" fill="none" stroke="#2ea3dc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></svg></div>
+
+  <!-- QuestDB -->
+  <div class="card core span" style="grid-column:5">
+    <span class="kick">Base de séries temporelles</span>
+    <h3>QuestDB</h3>
+    <ul>
+      <li>Ingestion ILP, tables WAL</li>
+      <li>Déduplication (UPSERT KEYS) : tout rejouer sans doublon</li>
+      <li><b>Vues matérialisées</b> SAMPLE BY 1m : bougies OHLC, VWAP, spread calculés en continu</li>
+      <li><b>TTL</b> 7 et 30 jours sur les données brutes</li>
+      <li><b>Parquet</b> pour les journées closes, lisible par DuckDB ou Spark</li>
+      <li>Utilisateur en lecture seule pour le site et l'IA</li>
+    </ul>
+    <span class="metric">≈ 2 millions de transactions par jour</span>
+    <span class="metric blue">10 ans d'historique énergie</span>
+  </div>
+  <div class="arrow span" style="grid-column:6"><svg viewBox="0 0 24 24" fill="none" stroke="#1e0b5e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></svg></div>
+
+  <!-- Calcul et IA -->
+  <div class="card span" style="grid-column:7">
+    <span class="kick">Faits calculés</span>
+    <h3>SQL + Python</h3>
+    <p>Moyennes, écarts, extrêmes, variations rédigées en toutes lettres (« baisse de 29,7 % »).</p>
+    <span class="kick" style="margin-top:6px">Modèle open source</span>
+    <h3>Qwen3 8B · Ollama</h3>
+    <p>Sur GPU local, joint par un tunnel WireGuard. API compatible OpenAI.</p>
+    <span class="kick" style="margin-top:6px">Assistant</span>
+    <h3>Serveur MCP</h3>
+    <p>Outils en lecture seule sur la base ; aucun chiffre sans outil.</p>
+    <div class="rule">Règle n° 1 : <b>le modèle ne calcule jamais</b>, il met en mots.</div>
+  </div>
+  <div class="arrow span" style="grid-column:8"><svg viewBox="0 0 24 24" fill="none" stroke="#1e0b5e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></svg></div>
+
+  <!-- Diffusion -->
+  <div class="card span" style="grid-column:9">
+    <span class="kick">Site public</span>
+    <h3>FastAPI</h3>
+    <ul>
+      <li>Point du jour rédigé chaque matin</li>
+      <li>Graphiques SVG, sans framework</li>
+      <li>Actualités classées par TF-IDF, sans LLM</li>
+      <li>Assistant avec limites et cache</li>
+    </ul>
+    <span class="kick" style="margin-top:6px">Production</span>
+    <h3>Docker Compose</h3>
+    <ul>
+      <li>Caddy (HTTPS)</li>
+      <li>VPS OVH</li>
+      <li>141 tests, dont intégration sur QuestDB jetable</li>
+    </ul>
+  </div>
+</main>
+
+<footer>
+  <span class="pill">QuestDB</span><span class="pill">Python · asyncio</span><span class="pill">Parquet</span><span class="pill">Ollama · Qwen3</span><span class="pill">MCP</span><span class="pill">FastAPI</span><span class="pill">Docker</span>
+  <span class="url">market-brief.duckdns.org</span>
+</footer>
+</body>
+</html>
