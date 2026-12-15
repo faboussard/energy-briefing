@@ -280,6 +280,10 @@ def test_api_top_stories_counts_distinct_media(client):
     # Le point du jour reçoit les sujets, sans le détail des articles.
     [compact] = facts.snapshot()["top_stories"]
     assert compact["media_count"] == 2 and "articles" not in compact
+    # Rubrique Actualités : le même sujet, rangé dans son thème, avec ses médias.
+    groups = client.get("/api/news/themes?days=3").json()
+    assert [g["key"] for g in groups] == ["nucleaire", "petrole-gaz"]
+    assert groups[0]["stories"][0]["media_count"] == 2
 
 
 def write_gas_months(prices: dict[tuple[int, int], float]):

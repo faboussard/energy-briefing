@@ -67,7 +67,7 @@ services:
     restart: unless-stopped
 
   web:
-    # La page « Le Point Énergie », même image que le serveur MCP, en lecture seule.
+    # La page « Point Marché », même image que le serveur MCP, en lecture seule.
     profiles: [full]
     build: .
     command: ["uv", "run", "--no-sync", "energy", "web", "--host", "0.0.0.0", "--port", "8000"]

@@ -27,7 +27,7 @@ x-app-env: &app-env
   POWER_ZONES: ${POWER_ZONES:-FR,DE}
   STORAGE_COUNTRIES: ${STORAGE_COUNTRIES:-FR,DE,EU}
   NEWS_SKIP_FEEDS: ${NEWS_SKIP_FEEDS:-} # flux RSS refusés au VPS (403), par nom
-  # Cours des ETF (Yahoo, non redistribuable) : décision de Fanny, voir DEPLOYMENT.md.
+  # Cours des ETF et de l'or (Yahoo, non redistribuable) : décision de Fanny, voir DEPLOYMENT.md.
   PUBLISH_ETF: ${PUBLISH_ETF:-false}
 
 services:

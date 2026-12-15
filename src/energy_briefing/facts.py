@@ -351,6 +351,91 @@ def top_stories(days: int = 7, limit: int = 6) -> list[dict]:
     return result
 
 
+# --- Or --------------------------------------------------------------------------------------
+
+
+def gold_facts() -> dict:
+    """Dernier cours de l'or (dollars par once troy) et ses variations, plus le plus haut et
+    le plus bas de l'année écoulée avec leur date : tout est calculé ici."""
+    from energy_briefing.sources.yahoo_etf import GOLD
+
+    rows = db.query(
+        "SELECT ts, close FROM commodity_prices WHERE symbol = %s "
+        "AND ts >= dateadd('d', -400, now()) ORDER BY ts",
+        (GOLD,),
+    )
+    if not rows:
+        return {}
+    series = [(r["ts"].date(), r["close"]) for r in rows]
+    last_day, last = series[-1]
+    prev = series[-2][1] if len(series) > 1 else None
+    year = [(d, c) for d, c in series if d > last_day - timedelta(days=365)]
+    high = max(year, key=lambda x: x[1])
+    low = min(year, key=lambda x: x[1])
+    return {
+        "source": "Yahoo Finance, contrat à terme COMEX le plus proche (indicatif)",
+        "unit": "dollars par once troy (31,1 g)",
+        "last_session": last_day.isoformat(),
+        "close_usd_oz": _r(last, 1),
+        "change_1d_pct": _pct(last, prev),
+        "change_1m_pct": _pct(last, _close_on_or_before(series, last_day - timedelta(30))),
+        "change_ytd_pct": _pct(last, _close_on_or_before(series, date(last_day.year - 1, 12, 31))),
+        "change_1y_pct": _pct(last, _close_on_or_before(series, last_day - timedelta(365))),
+        "high_1y_usd_oz": _r(high[1], 1),
+        "high_1y_day": high[0].isoformat(),
+        "low_1y_usd_oz": _r(low[1], 1),
+        "low_1y_day": low[0].isoformat(),
+    }
+
+
+def gold_history(days: int = 365) -> dict:
+    """Clôtures quotidiennes sur `days` jours et moyenne de chaque mois depuis 2015."""
+    from energy_briefing.sources.yahoo_etf import GOLD
+
+    daily = db.query(
+        "SELECT ts, close FROM commodity_prices WHERE symbol = %s "
+        "AND ts >= dateadd('d', %s, now()) ORDER BY ts",
+        (GOLD, -days),
+    )
+    monthly = db.query(
+        "SELECT ts, avg(close) avg FROM commodity_prices WHERE symbol = %s "
+        "SAMPLE BY 1M ALIGN TO CALENDAR ORDER BY ts",
+        (GOLD,),
+    )
+    return {
+        "daily": [[r["ts"].date().isoformat(), round(r["close"], 1)] for r in daily],
+        "monthly": [[r["ts"].date().isoformat(), round(r["avg"], 1)] for r in monthly],
+    }
+
+
+def news_by_theme(days: int = 3, per_theme: int = 3) -> list[dict]:
+    """Page Actualités : les plus grands sujets récents de chaque rubrique (stories.by_theme),
+    avec le chapô de l'article principal."""
+    from energy_briefing.sources.news import SPECIALIZED, strip_boilerplate
+
+    rows = db.query(
+        "SELECT ts, source, lang, title, link, summary FROM news "
+        "WHERE ts >= dateadd('d', %s, now()) ORDER BY ts DESC LIMIT 3000",
+        [-days],
+    )
+    articles, seen = [], set()
+    for r in rows:
+        if r["title"].lower() not in seen:
+            seen.add(r["title"].lower())
+            articles.append(r)
+    result = stories.by_theme(articles, specialized=SPECIALIZED, per_theme=per_theme)
+
+    def paris(ts: datetime) -> str:
+        return ts.replace(tzinfo=UTC).astimezone(PARIS).strftime("%Y-%m-%d %H:%M")
+
+    for group in result:
+        for story in group["stories"]:
+            story["first"], story["last"] = paris(story["first"]), paris(story["last"])
+            # Articles déjà en base, enregistrés avant le nettoyage du chapô à l'ingestion.
+            story["summary"] = strip_boilerplate(story["summary"])
+    return result
+
+
 def _optional(compute, label: str) -> dict:
     """Bloc facultatif du point du jour (bitcoin, ETF) : une table absente ou une base qui
     échoue sur ce bloc ne doit pas priver le site et le point du jour de tout le reste."""
@@ -371,12 +456,15 @@ def snapshot(today: date | None = None) -> dict:
         "storage": storage_facts(),
         # Sujets les plus repris (7 jours), sans le détail des articles : titre, lien, médias.
         "top_stories": [
-            {k: v for k, v in story.items() if k != "articles"} for story in top_stories()
+            {k: v for k, v in story.items() if k not in ("articles", "summary")}
+            for story in top_stories()
         ],
         "news": recent_news(),
         "bitcoin": _optional(bitcoin_facts, "bitcoin"),
         # ETF : source non redistribuable, seulement si PUBLISH_ETF=true.
         "etf": _optional(etf_facts, "ETF") if settings.publish_etf else {},
+        # Or : même source et même réglage que les ETF.
+        "gold": _optional(gold_facts, "or") if settings.publish_etf else {},
     }
 
 
@@ -661,33 +749,6 @@ def bitcoin_activity(hours: int = 48) -> dict:
     return {
         "trades": result,
         "quotes": [[_paris_minute(r["ts"]), r["n"]] for r in quotes],
-    }
-
-
-def pipeline_stats() -> dict:
-    """Le flux en chiffres, pour le site : volumes reçus, débit, lignes gardées."""
-    from energy_briefing import archive  # évite un import circulaire au chargement
-
-    totals = db.query(
-        "SELECT min(ts) since, sum(trades) trades FROM crypto_trades_1m"
-    )  # depuis le début du flux : les bougies restent après le TTL des transactions
-    quotes = db.query("SELECT sum(updates) n FROM crypto_quotes_1m")
-    recent = db.query(
-        "SELECT sum(trades) n FROM crypto_trades_1m "
-        "WHERE ts >= dateadd('m', -6, now()) AND ts < dateadd('m', -1, now())"
-    )
-    recent_q = db.query(
-        "SELECT sum(updates) n FROM crypto_quotes_1m "
-        "WHERE ts >= dateadd('m', -6, now()) AND ts < dateadd('m', -1, now())"
-    )
-    since = totals[0]["since"] if totals and totals[0]["since"] else None
-    per_5min = (recent[0]["n"] or 0 if recent else 0) + (recent_q[0]["n"] or 0 if recent_q else 0)
-    return {
-        "since": _paris_minute(since) if since else None,
-        "trades_total": (totals[0]["trades"] or 0) if totals else 0,
-        "quotes_total": (quotes[0]["n"] or 0) if quotes else 0,
-        "messages_per_s": round(per_5min / 300, 1),  # 5 minutes complètes
-        "tables": archive.storage_stats(),
     }
 
 

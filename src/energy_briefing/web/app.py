@@ -58,7 +58,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Le Point Énergie",
+    title="Le Point Marché",
     lifespan=lifespan,
     # Documentation de l'API : en local seulement (API_DOCS=false en production).
     docs_url="/docs" if settings.api_docs else None,
@@ -227,6 +227,13 @@ def news(hours: int = Query(72, ge=1, le=720)) -> list[dict]:
     return facts.recent_news(hours=hours, limit=20, sources=news_feeds.SPECIALIZED)
 
 
+@app.get("/api/news/themes")
+@cached
+def news_themes(days: int = Query(3, ge=1, le=14)) -> list[dict]:
+    """Page Actualités : les trois plus grands sujets récents de chaque rubrique."""
+    return facts.news_by_theme(days=days)
+
+
 @app.get("/api/top-stories")
 @cached
 def top_stories(days: int = Query(7, ge=1, le=30)) -> list[dict]:
@@ -325,7 +332,6 @@ def bitcoin() -> dict:
     return {
         "facts": facts.bitcoin_facts(),
         "live": facts.bitcoin_live(),
-        "pipeline": facts.pipeline_stats(),
         "daily": {c: facts.bitcoin_daily(c, 365) for c in ("EUR", "USD")},
     }
 
@@ -354,3 +360,15 @@ def etf(days: int = Query(365, ge=30, le=1825)) -> dict:
     if not settings.publish_etf:  # source non redistribuable : rien n'est envoyé
         raise HTTPException(404, "Cours des ETF non publiés.")
     return {"summary": facts.etf_facts(), "history": facts.etf_history(days)}
+
+
+# --- Or --------------------------------------------------------------------------------------
+
+
+@app.get("/api/gold")
+@cached
+def gold() -> dict:
+    """Cours de l'or : même source (Yahoo) et même réglage de publication que les ETF."""
+    if not settings.publish_etf:
+        raise HTTPException(404, "Cours de l'or non publié.")
+    return {"facts": facts.gold_facts(), **facts.gold_history(365)}

@@ -43,6 +43,8 @@ minute : open, high, low, close, volume en BTC, notional = somme prix x quantit�
 crypto_quotes et crypto_quotes_1m (meilleurs prix acheteur et vendeur de Kraken, écart en
 points de base spread_bps), crypto_daily (cours quotidien CoinGecko, EUR et USD).
 ETF : etf_prices pour une vue prête ; table etf_prices (clôture quotidienne par symbole).
+Or : champ gold de market_snapshot (cours en dollars par once troy, variations, plus haut et
+plus bas sur un an) ; table commodity_prices (symbol 'GC=F', clôture quotidienne en USD).
 Les horodatages sont en UTC ; les journées de marché sont celles de Paris."""
 
 mcp = MCPServer("energie-marches", instructions=INSTRUCTIONS)
@@ -58,7 +60,8 @@ def market_snapshot(day: str | None = None) -> dict:
     """Vue d'ensemble : prix de l'électricité d'aujourd'hui (champ today) et de demain (champ
     tomorrow) avec leurs variations, stockages de gaz, titres des actualités récentes, et
     top_stories : les sujets repris par le plus de médias sur 7 jours (media_count = nombre
-    de médias). Pour « l'actualité qui fait parler », lire top_stories.
+    de médias). Pour « l'actualité qui fait parler », lire top_stories. Le champ gold donne
+    le cours de l'or (dollars par once troy) et ses variations, s'il est publié.
 
     Pour aujourd'hui ou demain : appeler SANS day. day (AAAA-MM-JJ) sert seulement à revoir
     une journée passée.
@@ -95,8 +98,9 @@ def market_snapshot(day: str | None = None) -> dict:
         snapshot["etf"] = {k: etf[k] for k in ("highest_1d", "lowest_1d")} | {
             "detail": "outil etf_prices"
         }
-    if not snapshot.get("bitcoin"):
-        snapshot.pop("bitcoin", None)
+    for key in ("bitcoin", "gold"):
+        if not snapshot.get(key):
+            snapshot.pop(key, None)
     snapshot["notice_news"] = EXTERNAL
     return _json(snapshot)
 
@@ -234,7 +238,8 @@ def describe_table(table: str) -> dict:
 
 
 TTF_TABLE = re.compile(r"\bgas_prices\b", re.IGNORECASE)
-ETF_TABLE = re.compile(r"\betf_prices\b", re.IGNORECASE)
+# ETF et or : même source Yahoo, même réglage PUBLISH_ETF.
+ETF_TABLE = re.compile(r"\b(etf_prices|commodity_prices)\b", re.IGNORECASE)
 
 
 @mcp.tool()
@@ -253,7 +258,7 @@ def run_query(sql: str) -> dict:
     if not settings.publish_ttf and TTF_TABLE.search(statement):
         raise ToolError("Les prix du gaz TTF ne sont pas publiés (droits de diffusion).")
     if not settings.publish_etf and ETF_TABLE.search(statement):
-        raise ToolError("Les cours des ETF ne sont pas publiés (droits de diffusion).")
+        raise ToolError("Les cours des ETF et de l'or ne sont pas publiés (droits de diffusion).")
     with db.readonly_cursor() as cur:
         try:
             cur.execute(statement)

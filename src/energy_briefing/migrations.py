@@ -222,6 +222,25 @@ MIGRATIONS: list[tuple[int, str, list[str | AddColumn]]] = [
             """,
         ],
     ),
+    (
+        5,
+        "matières premières (or)",
+        [
+            # Clôture quotidienne des matières premières suivies (sources/yahoo_etf.py,
+            # COMMODITIES) : l'or pour commencer. Table à part des ETF : ce ne sont pas des
+            # fonds, et l'assistant ne doit pas les mélanger dans une moyenne.
+            """
+            CREATE TABLE IF NOT EXISTS commodity_prices (
+                ts TIMESTAMP,
+                symbol SYMBOL,
+                close DOUBLE,
+                currency SYMBOL,
+                source SYMBOL
+            ) TIMESTAMP(ts) PARTITION BY YEAR WAL
+            DEDUP UPSERT KEYS(ts, symbol)
+            """,
+        ],
+    ),
 ]
 
 # Table sans horodatage désigné, donc sans WAL : une insertion y est visible immédiatement

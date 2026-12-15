@@ -31,6 +31,12 @@ ETFS: list[tuple[str, str, str]] = [
 ]
 FAMILIES = {"energie": "Énergie", "bitcoin": "Bitcoin", "indices": "Grands indices"}
 
+# Matières premières (table commodity_prices), même API et même réglage de publication.
+# GC=F : contrat à terme sur l'or du COMEX (échéance la plus proche), en dollars par once
+# troy (31,1 g) : la référence de cotation la plus suivie, au plus près du cours au comptant.
+GOLD = "GC=F"
+COMMODITIES: list[tuple[str, str]] = [(GOLD, "Or (COMEX, contrat le plus proche)")]
+
 
 def parse(payload: dict, symbol: str) -> list[dict]:
     result = payload["chart"]["result"][0]

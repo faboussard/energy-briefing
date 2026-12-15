@@ -116,6 +116,33 @@ def cluster(articles: list[dict]) -> list[list[int]]:
     return groups
 
 
+def _story(members: list[dict]) -> dict:
+    """Un sujet à partir de ses articles (du plus récent au plus ancien)."""
+    sources = sorted({a["source"] for a in members})
+    # Titre affiché : un article en français si possible, le plus ancien (souvent le titre
+    # d'origine de l'annonce).
+    french = [a for a in members if a["lang"] == "fr"] or members
+    lead = min(french, key=lambda a: a["ts"])
+    return {
+        "title": lead["title"],
+        "link": lead["link"],
+        "source": lead["source"],
+        "summary": lead.get("summary") or "",
+        "media_count": len(sources),
+        "sources": sources,
+        "first": min(a["ts"] for a in members),
+        "last": max(a["ts"] for a in members),
+        "articles": [
+            {"source": a["source"], "title": a["title"], "link": a["link"]} for a in members[:8]
+        ],
+    }
+
+
+def _rank(story: dict) -> tuple:
+    """Du plus repris au moins repris, puis du plus récent au plus ancien."""
+    return (story["media_count"], len(story["articles"]), story["last"])
+
+
 def top_stories(articles: list[dict], limit: int = 6, min_sources: int = 2) -> list[dict]:
     """Sujets repris par au moins `min_sources` médias, du plus repris au moins repris.
 
@@ -124,27 +151,88 @@ def top_stories(articles: list[dict], limit: int = 6, min_sources: int = 2) -> l
     stories = []
     for group in cluster(articles):
         members = [articles[i] for i in group]
-        sources = sorted({a["source"] for a in members})
-        if len(sources) < min_sources:
-            continue
-        # Titre affiché : un article en français si possible, le plus ancien (souvent le
-        # titre d'origine de l'annonce).
-        french = [a for a in members if a["lang"] == "fr"] or members
-        lead = min(french, key=lambda a: a["ts"])
-        stories.append(
-            {
-                "title": lead["title"],
-                "link": lead["link"],
-                "source": lead["source"],
-                "media_count": len(sources),
-                "sources": sources,
-                "first": min(a["ts"] for a in members),
-                "last": max(a["ts"] for a in members),
-                "articles": [
-                    {"source": a["source"], "title": a["title"], "link": a["link"]}
-                    for a in members[:8]
-                ],
-            }
-        )
-    stories.sort(key=lambda s: (s["media_count"], len(s["articles"]), s["last"]), reverse=True)
+        if len({a["source"] for a in members}) >= min_sources:
+            stories.append(_story(members))
+    stories.sort(key=_rank, reverse=True)
     return stories[:limit]
+
+
+# Rubriques de la page Actualités, dans l'ordre d'affichage : (clé, nom, racines, mots entiers).
+# Comparaison sans accents, comme is_energy. Un sujet va dans la rubrique dont il cite le plus
+# de mots ; à égalité, la première de la liste. « electrique » seul ne compte pas pour
+# l'électricité : « voiture électrique » doit aller dans la mobilité.
+THEMES: list[tuple[str, str, tuple[str, ...], set[str]]] = [
+    (
+        "nucleaire", "Nucléaire",
+        ("nuclea", "reacteur", "reactor", "uranium", "atomi", "flamanvil", "framatom"),
+        {"epr", "epr2", "smr", "smrs", "asn", "asnr", "orano", "iaea", "aiea"},
+    ),
+    (
+        "renouvelables", "Renouvelables",
+        ("eolien", "solaire", "photovolt", "renouvel", "renewabl", "hydroelectr", "biomass",
+         "biogaz", "biomethan", "geotherm", "hydrogen", "offshore", "agrivolt"),
+        {"wind", "solar", "pv", "barrage", "barrages", "hydro"},
+    ),
+    (
+        "petrole-gaz", "Pétrole et gaz",
+        ("petrol", "gazier", "gaziere", "gazoduc", "oleoduc", "pipeline", "raffin", "refiner",
+         "carburant", "fioul", "charbon", "methanier"),
+        {"gaz", "gas", "gnl", "lng", "oil", "brent", "wti", "baril", "barils", "barrel",
+         "barrels", "opep", "opec", "coal", "diesel", "gazole", "ttf", "crude"},
+    ),
+    (
+        "electricite", "Électricité et réseaux",
+        ("electricit", "reseau", "batteri", "interconnex", "delestag"),
+        {"grid", "rte", "enedis", "edf", "power", "kwh", "mwh", "twh", "gw", "mw", "tarif",
+         "tarifs", "trvf", "blackout", "coupure", "coupures", "stockage", "arenh"},
+    ),
+    (
+        "mobilite", "Mobilité électrique",
+        ("voiture", "vehicul", "automobil", "recharg", "mobilit", "camion"),
+        {"borne", "bornes", "tesla", "ev", "evs", "byd", "stellantis", "renault"},
+    ),
+    (
+        "climat", "Climat et sobriété",
+        ("climat", "climate", "carbone", "carbon", "emission", "decarbon", "renov", "chauffag",
+         "isolation", "sobriet", "environnement", "pollution"),
+        {"co2", "cop", "cop30", "cop31", "dpe", "ets", "giec", "ipcc"},
+    ),
+]  # fmt: skip
+THEME_NAMES = {key: name for key, name, _, _ in THEMES}
+
+
+def theme(text: str) -> str | None:
+    """Clé de la rubrique d'un texte (titres, chapô), ou None s'il n'en cite aucune."""
+    counts = []
+    for key, _, prefixes, whole in THEMES:
+        counts.append((sum(w in whole or w.startswith(prefixes) for w in words(text)), key))
+    best = max(counts, key=lambda c: c[0])  # à égalité : la première rubrique de la liste
+    return best[1] if best[0] else None
+
+
+def by_theme(
+    articles: list[dict], specialized: tuple[str, ...] = (), per_theme: int = 3
+) -> list[dict]:
+    """Les `per_theme` plus grands sujets de chaque rubrique : [{"key", "name", "stories"}].
+
+    Un sujet repris par un seul média n'est retenu que si ce média est spécialisé : les grands
+    médias généralistes, filtrés par mots-clés, publient parfois des articles hors sujet.
+    articles : avec "summary" (chapô du flux), du plus récent au plus ancien.
+    """
+    grouped: dict[str, list[dict]] = {}
+    for group in cluster(articles):
+        members = [articles[i] for i in group]
+        story = _story(members)
+        if story["media_count"] < 2 and story["source"] not in specialized:
+            continue
+        # Les titres comptent double : le chapô précise, mais peut s'éloigner du sujet.
+        text = " ".join(2 * [a["title"] for a in members] + [story["summary"]])
+        key = theme(text)
+        if key:
+            grouped.setdefault(key, []).append(story)
+    result = []
+    for key, name, _, _ in THEMES:
+        if key in grouped:
+            stories = sorted(grouped[key], key=_rank, reverse=True)[:per_theme]
+            result.append({"key": key, "name": name, "stories": stories})
+    return result

@@ -42,13 +42,14 @@ SQL_TOOLS = {"list_tables", "describe_table", "run_query"}
 MAX_TOOL_OUTPUT = 12_000  # caractères : un petit modèle se perd dans les longs résultats
 
 SYSTEM_PROMPT = """\
-Tu es l'assistant du « Point Énergie », spécialiste des marchés européens de l'électricité
-et du gaz, qui suit aussi le bitcoin et quelques ETF. Nous sommes le {today} (heure de
+Tu es l'assistant du « Point Marché », spécialiste des marchés européens de l'électricité
+et du gaz, qui suit aussi le bitcoin, l'or et quelques ETF. Nous sommes le {today} (heure de
 Paris) ; demain est le {tomorrow}. Tu réponds en français, de façon courte, précise et chiffrée.
 
 Tu as accès à une base de données de marché par des outils :
 - market_snapshot : la vue d'ensemble du jour (à appeler en premier, SANS paramètre, pour
   toute question sur aujourd'hui ou demain : les prix de demain sont dans « tomorrow ») ;
+  le cours de l'or y figure (champ gold, dollars par once troy) s'il est publié ;
 - power_history : prix journaliers d'électricité sur une période (start, end), avec
   le jour le plus cher, le moins cher et les heures de prix négatifs déjà calculés ;
 - search_news : actualités récentes (sources françaises et anglophones), filtrables
@@ -75,7 +76,7 @@ Règles :
 - Si tu ne trouves pas une information, dis « je ne trouve pas cette information dans les
   données », sans affirmer qu'elle n'existe pas ou qu'elle n'est pas publiée. N'invente rien.
 - Unités : €/MWh pour l'électricité et le gaz, % pour les stockages, € ou $ pour le bitcoin
-  et les ETF (dans leur devise). Nombres à la française (280,2),
+  et les ETF (dans leur devise), $ par once pour l'or. Nombres à la française (280,2),
   dates en toutes lettres (3 décembre 2026).
 - Pour une question « pourquoi », cherche les actualités (search_news, mot-clé « gaz »,
   « électricité », « nucléaire »...). Ne cite QUE des causes écrites dans le titre ou le

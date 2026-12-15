@@ -288,7 +288,7 @@ arrive si l'ingestion ou le point du jour de 7 h échoue, ou si le disque dépas
 
 Les journaux Docker sont au format JSON avec rotation (3 × 10 Mo par service).
 
-## 11. Bitcoin en temps réel et ETF
+## 11. Bitcoin en temps réel, or et ETF
 
 **Le flux** (`stream`, toujours en marche) reçoit chaque transaction de Kraken, Coinbase et
 Bitstamp, et chaque changement du meilleur prix de Kraken : de l'ordre de 50 à 150 messages
@@ -308,10 +308,10 @@ console QuestDB (§ 10) : `ALTER TABLE crypto_quotes SET TTL 3 DAYS`.
 **Cours quotidien** : CoinGecko, sans clé (un an d'historique). La mention « Data provided by
 CoinGecko » avec lien est obligatoire : elle figure sur la page Bitcoin et en pied de page.
 
-**ETF : décision de publication.** Aucune source gratuite trouvée n'autorise la republication
-des cours d'ETF. Yahoo Finance (utilisé ici) l'interdit dans ses conditions, comme pour le TTF.
-Le site les affiche seulement avec `PUBLISH_ETF=true` dans `.env` (défaut : `false`, la page
-ETF disparaît). Pour couper en cas de demande de retrait : `PUBLISH_ETF=false`, puis
+**ETF et or : décision de publication.** Aucune source gratuite trouvée n'autorise la
+republication des cours d'ETF ou de l'or. Yahoo Finance (utilisé ici) l'interdit dans ses
+conditions, comme pour le TTF. Le site les affiche seulement avec `PUBLISH_ETF=true` dans `.env`
+(défaut : `false`, les pages ETF et Or disparaissent ; décision de publier prise le 15/12/2026). Pour couper en cas de demande de retrait : `PUBLISH_ETF=false`, puis
 `docker compose -f docker-compose.prod.yml up -d`.
 
 ## Ce que voit le public
@@ -334,7 +334,7 @@ ETF disparaît). Pour couper en cas de demande de retrait : `PUBLISH_ETF=false`,
 - Clé AGSI : envoyée en en-tête, jamais suivie sur une redirection, masquée (`***`) dans les messages d'erreur du journal.
 - Bitcoin : agrégats seulement (prix moyen pondéré, volumes, nombre de transactions), jamais
   les transactions brutes ; mention CoinGecko visible.
-- ETF : seulement si `PUBLISH_ETF=true` (§ 11) ; sinon ni téléchargés ni affichés.
+- ETF et or : seulement si `PUBLISH_ETF=true` (§ 11) ; sinon ni téléchargés ni affichés.
 - Images Docker à version fixe (`questdb:10.2.0`, `caddy:2.11.9-alpine`) : une mise à jour
   est un choix, pas une surprise. Pour monter de version : changer le numéro, puis
   `docker compose -f docker-compose.prod.yml up -d`.

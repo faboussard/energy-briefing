@@ -133,7 +133,8 @@ def _bitcoin_daily(journal: "Journal", first: date, last: date) -> None:
 
 
 def _etfs(journal: "Journal", first: date, last: date) -> None:
-    """Clôtures des ETF (Yahoo, non redistribuable) : seulement si PUBLISH_ETF=true."""
+    """Clôtures des ETF et de l'or (Yahoo, non redistribuable) : seulement si
+    PUBLISH_ETF=true."""
     if not settings.publish_etf:
         return
     for symbol, _, _ in yahoo_etf.ETFS:
@@ -143,6 +144,14 @@ def _etfs(journal: "Journal", first: date, last: date) -> None:
             return db.write_rows("etf_prices", rows, symbols=("symbol", "currency", "source"))
 
         journal.step(f"etf_{symbol}", yahoo_etf.SOURCE, first, last, closes)
+    # L'or vient de la même source, sous le même réglage.
+    for symbol, _ in yahoo_etf.COMMODITIES:
+
+        def commodity(symbol=symbol):
+            rows = yahoo_etf.fetch(symbol, first, last)
+            return db.write_rows("commodity_prices", rows, symbols=("symbol", "currency", "source"))
+
+        journal.step(f"commodity_{symbol}", yahoo_etf.SOURCE, first, last, commodity)
 
 
 def run(days: int = 10, today: date | None = None, log=None) -> Journal:

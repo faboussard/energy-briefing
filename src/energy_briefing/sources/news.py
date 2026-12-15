@@ -59,7 +59,7 @@ SOURCE = "rss"  # nom de la source dans le journal ingest_runs
 # certains sites protégés (Cloudflare, DataDome) refusent quand même (403) : on ne contourne
 # pas leur protection, on retire ces flux en production avec NEWS_SKIP_FEEDS.
 HEADERS = {
-    "User-Agent": "PointEnergie/1.0 (lecteur RSS)",
+    "User-Agent": "PointMarche/1.0 (lecteur RSS)",
     "Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, "
     "text/xml;q=0.8, */*;q=0.5",
 }
@@ -70,6 +70,19 @@ MAX_SUMMARY = 600
 def _clean(text: str) -> str:
     text = re.sub(r"<[^>]+>", " ", text or "")
     return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+# Phrase ajoutée par WordPress à la fin des chapôs : « L'article <titre> est apparu en premier
+# sur <site>. » (en anglais : « The post <titre> appeared first on <site>. »).
+BOILERPLATE = re.compile(
+    r"\s*(?:L[’']article|The post)\b.{0,400}?"
+    r"\b(?:est apparu en premier sur|appeared first on)\b.*$",
+    re.IGNORECASE,
+)
+
+
+def strip_boilerplate(summary: str) -> str:
+    return BOILERPLATE.sub("", summary or "").strip()
 
 
 def parse(
@@ -92,7 +105,7 @@ def parse(
                 "lang": lang,
                 "title": _clean(entry.get("title", "")),
                 "link": entry["link"],
-                "summary": _clean(entry.get("summary", ""))[:MAX_SUMMARY],
+                "summary": strip_boilerplate(_clean(entry.get("summary", "")))[:MAX_SUMMARY],
             }
         )
     return rows

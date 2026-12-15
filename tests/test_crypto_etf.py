@@ -389,6 +389,48 @@ def test_etf_history_is_base_100(qdb):
     ]
 
 
+# --- Or -------------------------------------------------------------------------------------
+
+
+def test_gold_changes_and_one_year_extremes(qdb):
+    last = datetime.now(UTC).date()
+    rows = etf_rows(
+        yahoo_etf.GOLD,
+        [
+            (last - timedelta(days=500), 5000.0),  # plus d'un an : hors du plus haut sur un an
+            (last - timedelta(days=365), 2000.0),
+            (last - timedelta(days=200), 3500.0),
+            (last - timedelta(days=100), 1900.0),
+            (last - timedelta(days=30), 3000.0),
+            (last - timedelta(days=1), 3200.0),
+            (last, 3300.0),
+        ],
+    )
+    write("commodity_prices", rows, ("symbol", "currency", "source"))
+    g = facts.gold_facts()
+    assert g["close_usd_oz"] == 3300.0 and g["last_session"] == last.isoformat()
+    assert g["change_1d_pct"] == facts._pct(3300, 3200)
+    assert g["change_1m_pct"] == 10.0
+    assert g["change_1y_pct"] == 65.0
+    assert (g["high_1y_usd_oz"], g["high_1y_day"]) == (3500.0, (last - timedelta(200)).isoformat())
+    assert (g["low_1y_usd_oz"], g["low_1y_day"]) == (1900.0, (last - timedelta(100)).isoformat())
+    history = facts.gold_history(365)
+    assert history["daily"][-1] == [last.isoformat(), 3300.0]
+    # Fenêtre glissante de 365 jours : ni le point d'il y a 500 jours, ni celui d'il y a 365.
+    assert len(history["daily"]) == 5
+    assert history["monthly"]  # moyenne par mois, depuis le début
+
+
+def test_gold_reaches_the_briefing_in_words():
+    gold = {"close_usd_oz": 3300.0, "change_1d_pct": -1.2, "change_1y_pct": 65.0}
+    prompt = briefing.build_prompt({"date": "2026-12-15", "storage": [], "gold": gold})
+    assert "baisse de 1,2 %" in prompt and "hausse de 65,0 %" in prompt
+    system = briefing.system_prompt(bitcoin=True, etf=True, gold=True)
+    assert "le bitcoin, l'or et quelques ETF" in system
+    assert system.index("### Bitcoin") < system.index("### Or") < system.index("### ETF")
+    assert "### Or" not in briefing.system_prompt()
+
+
 # --- Routes du site et outils MCP -----------------------------------------------------------
 
 
@@ -398,19 +440,26 @@ def test_etf_page_is_hidden_unless_published(qdb, override):
     assert client.get("/api/etf").status_code == 404
     with pytest.raises(ToolError, match="pas publiés"):
         mcp_server.etf_prices()
-    with pytest.raises(ToolError, match="ETF ne sont pas publiés"):
+    with pytest.raises(ToolError, match="ETF et de l'or ne sont pas publiés"):
         mcp_server.run_query("SELECT * FROM etf_prices")
-    assert facts.snapshot()["etf"] == {}
+    # L'or : même source, même réglage.
+    assert client.get("/api/gold").status_code == 404
+    with pytest.raises(ToolError, match="pas publiés"):
+        mcp_server.run_query("SELECT * FROM commodity_prices")
+    snap = facts.snapshot()
+    assert snap["etf"] == {} and snap["gold"] == {}
+    assert "gold" not in mcp_server.market_snapshot()
 
     override(publish_etf=True)
     assert client.get("/api/etf").status_code == 200
+    assert client.get("/api/gold").json() == {"facts": {}, "daily": [], "monthly": []}
 
 
 def test_bitcoin_routes_on_an_empty_database(qdb):
     client = TestClient(app)
     data = client.get("/api/bitcoin").json()
     assert data["facts"] == {} and data["live"] == {}
-    assert data["pipeline"]["trades_total"] == 0
+    assert "pipeline" not in data  # carte « Sous le capot » retirée du site
     assert client.get("/api/bitcoin/intraday?pair=BTC-USD").json()["series"] == {}
     assert client.get("/api/bitcoin/intraday?pair=ETH-USD").status_code == 422
     assert client.get("/api/bitcoin/activity").json() == {"trades": {}, "quotes": []}
@@ -437,7 +486,7 @@ def test_ingest_downloads_etfs_only_when_published(qdb, monkeypatch, override):
     called.clear()
     override(publish_etf=True)
     ingest.run(days=1, today=date(2026, 12, 8))
-    assert called == ["EUR", "USD"] + [s for s, _, _ in yahoo_etf.ETFS]
+    assert called == ["EUR", "USD"] + [s for s, _, _ in yahoo_etf.ETFS] + [yahoo_etf.GOLD]
 
 
 def test_closed_days_are_archived_as_parquet(qdb):

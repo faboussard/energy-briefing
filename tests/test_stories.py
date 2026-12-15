@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 
 from energy_briefing.sources import news
-from energy_briefing.stories import cluster, is_energy, stems, top_stories
+from energy_briefing.stories import by_theme, cluster, is_energy, stems, theme, top_stories
 
 T0 = datetime(2026, 12, 3, 8)
 
@@ -79,3 +79,30 @@ def test_general_feed_keeps_only_energy_articles():
     assert len(news.parse(RSS, "Eco", "fr")) == 2
     rows = news.parse(RSS, "Eco", "fr", energy_only=True)
     assert [r["title"] for r in rows] == ["EDF : huit EPR2 de plus"]
+
+
+def test_theme_of_a_title():
+    assert theme("Macron annonce huit réacteurs EPR2") == "nucleaire"
+    assert theme("Qatar ships first LNG cargo") == "petrole-gaz"
+    assert theme("Prix de l'électricité : ce qui change au 1er février") == "electricite"
+    # « électrique » seul ne fait pas un sujet électricité : c'est la voiture qui compte.
+    assert theme("La voiture électrique gagne du terrain") == "mobilite"
+    assert theme("Éolien en mer : un nouveau parc au large de la Bretagne") == "renouvelables"
+    assert theme("Réforme du DPE : 700 000 logements concernés") == "climat"
+    assert theme("Le Conseil européen se réunit") is None
+
+
+def test_by_theme_keeps_the_biggest_stories_of_each_theme():
+    articles = [dict(a, summary="") for a in ARTICLES] + [
+        article("Révolution Énergétique", f"Nouveau parc éolien numéro {i} en Bretagne", i)
+        for i in range(5)
+    ]
+    groups = by_theme(articles, specialized=("Révolution Énergétique", "LNG Prime"), per_theme=3)
+    names = [g["key"] for g in groups]
+    # Ordre fixe des rubriques ; rubrique sans sujet absente.
+    assert names == ["nucleaire", "renouvelables", "petrole-gaz", "electricite"]
+    nuclear = groups[0]["stories"]
+    assert nuclear[0]["media_count"] == 4 and groups[0]["name"] == "Nucléaire"
+    assert len(groups[1]["stories"]) <= 3  # trois sujets au plus par rubrique
+    # Un grand média généraliste seul (Le Parisien, gazole) ne suffit pas à faire un sujet.
+    assert all("gazole" not in s["title"] for g in groups for s in g["stories"])

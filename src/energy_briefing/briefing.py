@@ -90,6 +90,13 @@ ETF_RULE = """\
   monte, la plus basse est aussi une hausse), puis un ETF de la famille Énergie. Cours
   indicatifs (Yahoo Finance) : précise-le une fois.
 """
+GOLD_RULE = """\
+- Section Or, une ou deux phrases : gold donne le cours de l'or (close_usd_oz, en dollars
+  par once troy, à la date last_session) et ses variations déjà rédigées (change_1d sur la
+  dernière séance, change_1m sur un mois, change_1y sur un an), à reprendre telles quelles,
+  sans changer le sens. Tu peux citer le plus haut sur un an (high_1y_usd_oz, à la date
+  high_1y_day). Cours indicatif (Yahoo Finance) : précise-le une fois.
+"""
 
 
 def phrase_changes(block):
@@ -108,9 +115,11 @@ def phrase_changes(block):
     return out
 
 
-def system_prompt(gas_monthly: bool = True, bitcoin: bool = False, etf: bool = False) -> str:
+def system_prompt(
+    gas_monthly: bool = True, bitcoin: bool = False, etf: bool = False, gold: bool = False
+) -> str:
     """gas_monthly : la moyenne mensuelle du TTF (Insee) figure-t-elle dans les données ?
-    bitcoin, etf : ces blocs sont-ils fournis ? Chacun ajoute sa section et sa règle."""
+    bitcoin, etf, gold : ces blocs sont-ils fournis ? Chacun ajoute sa section et sa règle."""
     scope, rules = ["les stockages de gaz (gas_storage, en % de remplissage et en TWh)"], []
     if settings.publish_ttf:
         scope.append("le prix TTF s'il est fourni")
@@ -118,15 +127,28 @@ def system_prompt(gas_monthly: bool = True, bitcoin: bool = False, etf: bool = F
     if gas_monthly:
         scope.append("la moyenne mensuelle du TTF (gas_monthly)")
         rules.append(GAS_RULE_MONTHLY)
-    extra = [name for name, present in (("le bitcoin", bitcoin), ("quelques ETF", etf)) if present]
+    extra = [
+        name
+        for name, present in (("le bitcoin", bitcoin), ("l'or", gold), ("quelques ETF", etf))
+        if present
+    ]
     return SYSTEM_PROMPT.format(
-        scope=f", et tu suis aussi {' et '.join(extra)}," if extra else "",
+        scope=f", et tu suis aussi {_join(extra)}," if extra else "",
         words="300 à 500" if extra else "250 à 400",
-        sections=("### Bitcoin\n" if bitcoin else "") + ("### ETF\n" if etf else ""),
+        sections=("### Bitcoin\n" if bitcoin else "")
+        + ("### Or\n" if gold else "")
+        + ("### ETF\n" if etf else ""),
         gas_scope=", ".join(scope),
         gas_rule="\n".join(rules) or GAS_RULE_NO_TTF,
-        extra_rules=(BITCOIN_RULE if bitcoin else "") + (ETF_RULE if etf else ""),
+        extra_rules=(BITCOIN_RULE if bitcoin else "")
+        + (GOLD_RULE if gold else "")
+        + (ETF_RULE if etf else ""),
     )
+
+
+def _join(items: list[str]) -> str:
+    """["a", "b", "c"] -> « a, b et c »."""
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} et {items[-1]}"
 
 
 def _anchors(text: str) -> tuple[list[str], list[str]]:
@@ -152,10 +174,10 @@ def build_prompt(snapshot: dict) -> str:
     # stockages étaient fournis : on la retire, et on nomme les stockages sans ambiguïté.
     if not snapshot.get("gas"):
         snapshot.pop("gas", None)
-    for key in ("gas_monthly", "bitcoin", "etf"):  # bloc vide : retiré, pas « absent »
+    for key in ("gas_monthly", "bitcoin", "etf", "gold"):  # bloc vide : retiré, pas « absent »
         if not snapshot.get(key):
             snapshot.pop(key, None)
-    for key in ("bitcoin", "etf"):  # sens des variations écrit en toutes lettres
+    for key in ("bitcoin", "etf", "gold"):  # sens des variations écrit en toutes lettres
         if key in snapshot:
             snapshot[key] = phrase_changes(snapshot[key])
     if "bitcoin" in snapshot:
@@ -175,6 +197,7 @@ def generate(day: date | None = None, dry_run: bool = False) -> dict:
         gas_monthly=bool(snapshot.get("gas_monthly")),
         bitcoin=bool(snapshot.get("bitcoin")),
         etf=bool(snapshot.get("etf")),
+        gold=bool(snapshot.get("gold")),
     )
     content, model = llm.generate(system, prompt)
     if settings.brief_proofread:

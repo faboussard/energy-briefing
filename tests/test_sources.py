@@ -83,7 +83,7 @@ def test_rss_skipped_feeds_are_not_requested(monkeypatch):
 
     def fake_get(url, *, headers, **kwargs):
         requested.append(url)
-        assert headers["User-Agent"].startswith("PointEnergie")
+        assert headers["User-Agent"].startswith("PointMarche")
         return httpx.Response(200, content=b"<rss></rss>", request=httpx.Request("GET", url))
 
     monkeypatch.setattr(news.http, "get", fake_get)
@@ -131,3 +131,10 @@ def test_insee_monthly_ttf_skips_empty_months():
     assert [(r["ts"].month, r["price"]) for r in rows] == [(8, 62.1), (9, 75.3), (10, 86.8)]
     assert {r["updated"].date().isoformat() for r in rows} == {"2026-11-24"}
     assert {(r["hub"], r["source"]) for r in rows} == {("TTF", "insee")}
+
+
+def test_wordpress_boilerplate_is_removed_from_summaries():
+    tail = " L’article Fusion : 39 minutes est apparu en premier sur L’EnerGeek ."
+    assert news.strip_boilerplate("Un record mondial." + tail) == "Un record mondial."
+    assert news.strip_boilerplate("Big. The post X appeared first on LNG Prime.") == "Big."
+    assert news.strip_boilerplate("L'article de loi est voté.") == "L'article de loi est voté."
