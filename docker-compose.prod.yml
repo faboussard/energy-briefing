@@ -39,6 +39,11 @@ x-app-env: &app-env
   NEWS_SKIP_FEEDS: ${NEWS_SKIP_FEEDS:-} # flux RSS refusés au VPS (403), par nom
   # Cours des ETF et de l'or (Yahoo, non redistribuable) : décision de Fanny, voir DEPLOYMENT.md.
   PUBLISH_ETF: ${PUBLISH_ETF:-false}
+  # Référencement : adresse publique, profils de l'autrice (virgules), code Search Console.
+  # Rien de secret : ces valeurs apparaissent dans le code HTML des pages.
+  SITE_URL: ${SITE_URL:-https://market-brief.duckdns.org}
+  AUTHOR_LINKS: ${AUTHOR_LINKS:-https://www.linkedin.com/in/fanny-boussard-5895b788/,https://github.com/faboussard}
+  GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
 
 services:
   questdb:

@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Point Marché</title>
-<meta name="description" content="Les marchés résumés chaque matin : électricité et gaz en Europe, bitcoin en direct, or et ETF, avec un assistant qui interroge les données.">
+<!-- Titre, description, adresse canonique, aperçus et données structurées : insérés par le
+     serveur (web/blog.home_head), à partir de SITE_URL et AUTHOR_NAME. -->
+<!--SEO-->
+<link rel="alternate" type="application/rss+xml" title="Point Marché · Blog" href="/blog/rss.xml">
 <style>
   /* Polices servies par le site (licence OFL, voir /fonts) : aucune requête vers Google,
      donc pas d'adresse IP des visiteurs transmise à un tiers (RGPD). */
@@ -397,6 +399,7 @@
     <a href="#or" data-view="gold">Or</a>
     <a href="#etf" data-view="etf">ETF</a>
     <a href="#actualites" data-view="news">Actualités</a>
+    <a href="/blog">Blog</a>
   </div>
 </nav>
 
@@ -568,6 +571,7 @@
       Stockages de gaz : GIE AGSI+. Prix du gaz : TTF, moyenne mensuelle (ICE Futures Europe), Insee, série 010767333, Licence Ouverte 2.0. Actualités : flux RSS gratuits de médias spécialisés (Connaissance des Énergies, Révolution Énergétique, L'EnerGeek, Clean Energy Wire, Energy Monitor, LNG Prime, OilPrice.com, World Nuclear News, The Guardian) et de grands médias, filtrés sur l'énergie (Le Monde, Le Figaro, Le Parisien, franceinfo, BFM, Libération, L'Express, 20 Minutes, Reporterre), avec liens vers les articles d'origine, dont certains sont réservés aux abonnés.</p>
     <p><strong>Bitcoin.</strong> Transactions en direct des API publiques de Kraken, Coinbase et Bitstamp ; cours quotidien : <a href="https://www.coingecko.com" target="_blank" rel="noopener">Data provided by CoinGecko</a>.<span id="footer-etf"> Or et ETF : cours de clôture Yahoo Finance, donnée indicative.</span></p>
     <p>Le point du jour et les réponses de l'assistant sont générés par un modèle de langage à partir de chiffres calculés en SQL sur QuestDB. Ils ne constituent ni une prévision ni un conseil en investissement.</p>
+    <!--AUTHOR-->
   </footer>
 </main>
 

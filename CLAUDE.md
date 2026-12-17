@@ -14,7 +14,7 @@ Destiné à être montré sur LinkedIn puis mis en ligne sur un VPS OVH.
 - `docs/PLAN.md` : audit et plan d'implémentation vers la plateforme publique (cahier des
   charges de Fanny en 7 phases). À suivre phase par phase, en validant avec elle.
 
-Dépôt GitHub : `faboussard/energy-briefing` (compte de Fanny, **privé**), branche `main`,
+Dépôt GitHub : `faboussard/energy-briefing` (compte de Fanny, **public**), branche `main`,
 remote `origin` = `git@fanny:faboussard/energy-briefing.git`.
 
 ## Comment travailler avec l'utilisatrice / l'utilisateur
@@ -139,6 +139,16 @@ Notes propres à une machine (GPU, disque, chemins) : `CLAUDE.local.md`, non ver
   pas `uv run`. Paquet installé sans mode éditable : monter `src/` ne change pas le code exécuté.
 - Plafonds mémoire par service (`mem_limit` dans `docker-compose.prod.yml`) : à relever si un
   service est tué (OOM) après un changement.
+- Dépôt **public** : rien de confidentiel dans le code, les journaux de CI ou les commits
+  (clés dans `.env` et dans les secrets GitHub seulement). Les PR venues de forks ne reçoivent
+  pas les secrets ; le déploiement ne part que d'un push sur `main`.
+- Blog : articles Markdown dans `web/blog/*.md` (en-tête `title`, `description` 140-160
+  caractères, `category` = energie|bitcoin|or|etf, `order`, `date`), rendus côté serveur par
+  `web/blog.py` sur `/blog` et `/blog/<slug>` (le nom du fichier est l'adresse). Pas de route
+  `#blog` : une page par article, sinon Google ne l'indexe pas. Pas de titre `#` dans le texte.
+- Référencement : `index.html` contient `<!--SEO-->` et `<!--AUTHOR-->`, remplacés par le
+  serveur (`blog.home_head`, `blog.credit_html`) ; `robots.txt`, `sitemap.xml`, `/blog/rss.xml`
+  générés. Réglages `SITE_URL`, `AUTHOR_NAME`, `AUTHOR_LINKS`, `GOOGLE_SITE_VERIFICATION`.
 - Page web : aucune erreur technique à l'écran. Chaque bloc passe par `section(id, ...)` dans
   `index.html` et affiche « Données non disponibles pour le moment. » en cas d'échec.
 

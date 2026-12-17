@@ -110,5 +110,24 @@ class Settings:
     # Pages /docs, /redoc, /openapi.json de FastAPI : utiles en local, coupées en production.
     api_docs: bool = field(default_factory=lambda: _env("API_DOCS", "true") == "true")
 
+    # Référencement : adresse publique (liens canoniques, plan du site), autrice citée dans les
+    # pages et les données structurées, liens vers ses profils (LinkedIn, GitHub), séparés par
+    # des virgules. Code de vérification Google Search Console : facultatif (balise meta).
+    site_url: str = field(
+        default_factory=lambda: _env("SITE_URL", "https://market-brief.duckdns.org").rstrip("/")
+    )
+    author_name: str = field(default_factory=lambda: _env("AUTHOR_NAME", "Fanny Boussard"))
+    author_links: tuple[str, ...] = field(
+        default_factory=lambda: tuple(
+            url.strip()
+            for url in _env(
+                "AUTHOR_LINKS",
+                "https://www.linkedin.com/in/fanny-boussard-5895b788/,https://github.com/faboussard",
+            ).split(",")
+            if url.strip().startswith("https://")
+        )
+    )
+    google_site_verification: str = field(default_factory=lambda: _env("GOOGLE_SITE_VERIFICATION"))
+
 
 settings = Settings()

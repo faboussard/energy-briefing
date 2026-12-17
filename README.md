@@ -122,6 +122,7 @@ Le serveur MCP se branche aussi sur Claude Code :
 | `src/energy_briefing/chat.py` | Assistant : client MCP + boucle d'appels d'outils avec le modèle. Garde-fou : une réponse chiffrée sans appel d'outil est renvoyée au modèle, puis remplacée par « je ne trouve pas ». |
 | `src/energy_briefing/web/app.py` | API FastAPI : données des graphiques, point du jour, chat. |
 | `src/energy_briefing/web/static/index.html` | Le site : HTML, CSS et JavaScript sans framework, graphiques SVG dessinés à la main. |
+| `src/energy_briefing/web/blog.py` | Blog et référencement : articles Markdown (`web/blog/*.md`) rendus côté serveur sur `/blog/<article>`, `sitemap.xml`, `robots.txt`, flux RSS, balises canoniques, aperçus et données structurées schema.org. |
 | `src/energy_briefing/cli.py` | La commande `energy`. |
 | `tests/` | Parseurs (réponses enregistrées), retry HTTP, et tests d'intégration sur un QuestDB jetable lancé par Docker : migrations, idempotence, corrections, permissions, délais, journal, faits, routes du site, outils MCP. |
 | `docker-compose.yml` / `Dockerfile` | QuestDB ; profil `full` avec Ollama, serveur MCP et site en conteneurs. |

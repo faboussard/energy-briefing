@@ -19,12 +19,10 @@ Structure imposée :
 ### Gaz
 {sections}
 Règles :
-- Le titre annonce le fait le plus marquant du jour, toutes rubriques confondues, et pas
+- Si un titre est imposé (« Titre imposé » dans les données), écris-le tel quel. Sinon, le
+  titre annonce le fait le plus marquant du jour, toutes rubriques confondues, et pas
   l'électricité ou le gaz par défaut. highlights classe les mouvements du jour du plus au
-  moins inhabituel (vs_usual : comparé à la variation quotidienne habituelle du même marché) :
-  titre sur le premier, avec son sens exact (change). Exception : si le premier sujet de
-  top_stories est repris par au moins 5 médias (media_count), tu peux titrer sur lui.
-  Sans highlights, titre sur le mouvement de prix le plus net des données.
+  moins inhabituel (vs_usual : comparé à la variation quotidienne habituelle du même marché).
 - Utilise UNIQUEMENT les chiffres fournis dans les données, sans en calculer de nouveaux :
   les écarts (change_..._pct en %, change_..._pt en points) sont déjà calculés.
   Unité de l'électricité et du gaz : €/MWh. Nombres à la française (280,2 €/MWh ; -11,7 %).
@@ -200,6 +198,34 @@ def build_prompt(snapshot: dict) -> str:
     return f"Date du point : {snapshot['date']}.\n\nDonnées du jour (JSON) :\n{data}"
 
 
+def headline(highlights: list[dict]) -> str | None:
+    """Titre du point du jour, calculé ici et non par le modèle : le mouvement le plus inhabituel
+    du jour (facts.highlights), avec son sens. Qwen3 8B titrait toujours « Prix de l'électricité
+    et du gaz… », quelle que soit la consigne : le titre changeait à peine d'un jour à l'autre."""
+    if not highlights:
+        return None
+    top = highlights[0]
+    name = top.get("name") or top["market"]
+    multiple = top.get("multiple") or 0
+    if multiple >= 1.5:
+        tail = f"{multiple:.1f} fois sa variation habituelle".replace(".", ",")
+    else:
+        tail = "le mouvement le plus net du jour"
+    return f"{name} : {top['change']}, {tail}"
+
+
+def apply_headline(content: str, title: str | None) -> str:
+    """Remplace le titre ## écrit par le modèle (ou l'ajoute s'il manque) par le titre calculé."""
+    if not title:
+        return content
+    lines = content.strip().splitlines()
+    for i, line in enumerate(lines[:5]):  # le titre est en tête du texte
+        if line.startswith("## "):
+            lines[i] = f"## {title}"
+            return "\n".join(lines) + "\n"
+    return f"## {title}\n\n" + "\n".join(lines) + "\n"
+
+
 def news_by_rubric() -> list[dict]:
     """Les deux sujets principaux de chaque rubrique (énergie, bitcoin, or, bourse et ETF), tels
     que la page Actualités les affiche : nom de la rubrique, titres, liens, nombre de médias."""
@@ -242,7 +268,10 @@ def generate(day: date | None = None, dry_run: bool = False) -> dict:
     # les plus inhabituels (titre) et l'actualité par rubrique, à la place du fil récent.
     snapshot["highlights"] = facts.highlights(date.fromisoformat(snapshot["date"]))
     snapshot["news"] = news_by_rubric()
+    title = headline(snapshot["highlights"])
     prompt = build_prompt(snapshot)
+    if title:
+        prompt = f"Titre imposé : {title}\n\n{prompt}"
     if dry_run:
         return {"date": snapshot["date"], "model": None, "content": prompt}
 
@@ -256,6 +285,7 @@ def generate(day: date | None = None, dry_run: bool = False) -> dict:
     if settings.brief_proofread:
         content, status = proofread(content)
         print(f"relecture : {status}", file=sys.stderr)
+    content = apply_headline(content, title)
     if section := news_section(snapshot["news"]):
         content = f"{content.rstrip()}\n\n{section}\n"
     d = date.fromisoformat(snapshot["date"])

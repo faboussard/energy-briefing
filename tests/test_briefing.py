@@ -100,3 +100,27 @@ def test_highlights_measure_a_move_against_the_usual_one():
     change, multiple = facts._unusual(calm, relative=False)
     assert change == 9.0 and multiple > 5
     assert facts._unusual([1.0] * 10, relative=True) is None  # historique trop court
+
+
+def test_headline_is_computed_from_the_most_unusual_move():
+    moves = [
+        {"market": "Bitcoin (cours quotidien en euros)", "name": "Bitcoin",
+         "change": "baisse de 6,2 %", "multiple": 2.4},
+        {"market": "Or (once troy)", "name": "Or", "change": "hausse de 0,3 %", "multiple": 0.4},
+    ]  # fmt: skip
+    assert briefing.headline(moves) == "Bitcoin : baisse de 6,2 %, 2,4 fois sa variation habituelle"
+    calm = [
+        {"market": "Or (once troy)", "name": "Or", "change": "hausse de 0,3 %", "multiple": 0.4}
+    ]
+    assert briefing.headline(calm) == "Or : hausse de 0,3 %, le mouvement le plus net du jour"
+    assert briefing.headline([]) is None
+
+
+def test_model_title_is_replaced_by_the_computed_one():
+    text = "## Prix de l'électricité et du gaz en Europe : une baisse attendue\n\nCorps."
+    out = briefing.apply_headline(text, "Or : hausse de 2,1 %, 2,0 fois sa variation habituelle")
+    assert out.splitlines()[0] == "## Or : hausse de 2,1 %, 2,0 fois sa variation habituelle"
+    assert "Prix de l'électricité et du gaz" not in out and "Corps." in out
+    # Titre absent : ajouté en tête. Pas de titre calculé : texte inchangé.
+    assert briefing.apply_headline("Corps.", "T").startswith("## T\n\nCorps.")
+    assert briefing.apply_headline(text, None) == text

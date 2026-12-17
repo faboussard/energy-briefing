@@ -19,7 +19,7 @@ from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from markdown_it import MarkdownIt
 from pydantic import BaseModel, Field
@@ -31,6 +31,7 @@ from energy_briefing.config import settings
 from energy_briefing.llm import LLMUnavailable
 from energy_briefing.ratelimit import ChatLimiter, Limited
 from energy_briefing.sources import news as news_feeds
+from energy_briefing.web import blog
 
 STATIC = Path(__file__).parent / "static"
 markdown = MarkdownIt("js-default")  # js-default : HTML brut désactivé, liens javascript: refusés
@@ -68,6 +69,7 @@ app = FastAPI(
 # L'image Docker n'a pas la table des types MIME du système : on déclare celui des polices.
 mimetypes.add_type("font/woff2", ".woff2")
 app.mount("/fonts", StaticFiles(directory=STATIC / "fonts"), name="fonts")
+app.mount("/img", StaticFiles(directory=STATIC / "img"), name="img")
 
 
 # Cache des routes de données : {(route, arguments): (heure, résultat)}.
@@ -113,8 +115,47 @@ class ChatRequest(BaseModel):
 # HEAD (en-têtes sans corps) accepté sur l'accueil et /healthz : les outils de surveillance
 # (UptimeRobot...) s'en servent et prenaient le 405 pour une panne.
 @app.api_route("/", methods=["GET", "HEAD"])
-def index() -> FileResponse:
-    return FileResponse(STATIC / "index.html")
+def index() -> HTMLResponse:
+    return HTMLResponse(_index_html())
+
+
+@functools.cache
+def _index_html() -> str:
+    """index.html avec ses balises de référencement (titre, adresse canonique, données
+    structurées) et le nom de l'autrice : calculé une fois, les réglages ne changent pas."""
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    return page.replace("<!--SEO-->", blog.home_head(), 1).replace(
+        "<!--AUTHOR-->", blog.credit_html(), 1
+    )
+
+
+# Blog : pages rendues côté serveur, une adresse par article (indexables par Google).
+@app.api_route("/blog", methods=["GET", "HEAD"])
+def blog_index() -> HTMLResponse:
+    return HTMLResponse(blog.index_page())
+
+
+@app.get("/blog/rss.xml")
+def blog_rss() -> Response:
+    return Response(blog.rss_xml(), media_type="application/rss+xml; charset=utf-8")
+
+
+@app.api_route("/blog/{slug}", methods=["GET", "HEAD"])
+def blog_post(slug: str) -> HTMLResponse:
+    post = blog.find(slug)  # nom validé (lettres, chiffres, tirets) : pas de chemin arbitraire
+    if post is None:
+        raise HTTPException(404, "Article introuvable")
+    return HTMLResponse(blog.post_page(post))
+
+
+@app.get("/robots.txt")
+def robots() -> Response:
+    return Response(blog.robots_txt(), media_type="text/plain; charset=utf-8")
+
+
+@app.get("/sitemap.xml")
+def sitemap() -> Response:
+    return Response(blog.sitemap_xml(), media_type="application/xml; charset=utf-8")
 
 
 @app.get("/api/config")

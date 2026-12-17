@@ -480,12 +480,15 @@ def highlights(today: date | None = None, limit: int = 3) -> list[dict]:
     today = today or paris_today()
     moves = []  # (multiple, fait)
 
-    def add(market: str, day: str, values: list[float], relative: bool, unit: str = "") -> None:
+    def add(
+        market: str, day: str, values: list[float], relative: bool, unit: str = "", name: str = ""
+    ) -> None:
         result = _unusual(values, relative)
         if result is None:
             return
         change, multiple = result
-        fact = {"market": market, "day": day}
+        # name : nom court pour le titre du point du jour (briefing.headline).
+        fact = {"market": market, "name": name or market, "day": day}
         if relative:
             fact["change"] = trend(round(change, 1))
         else:
@@ -494,6 +497,7 @@ def highlights(today: date | None = None, limit: int = 3) -> list[dict]:
         fact["vs_usual"] = f"{multiple:.1f} fois la variation quotidienne habituelle".replace(
             ".", ","
         )
+        fact["multiple"] = round(multiple, 1)
         moves.append((multiple, fact))
 
     for zone in settings.power_zones:
@@ -501,21 +505,24 @@ def highlights(today: date | None = None, limit: int = 3) -> list[dict]:
         if days and days[-1]["day"] == today.isoformat():
             label = {"FR": "France", "DE": "Allemagne"}.get(zone, zone)
             add(f"Électricité {label} (prix day-ahead moyen du jour)", days[-1]["day"],
-                [d["avg"] for d in days], relative=False, unit="€/MWh")  # fmt: skip
+                [d["avg"] for d in days], relative=False, unit="€/MWh",
+                name=f"Électricité en {label}")  # fmt: skip
     btc = bitcoin_daily("EUR", 366)
     if btc:
-        add("Bitcoin (cours quotidien en euros)", btc[-1][0], [p for _, p in btc], relative=True)
+        add("Bitcoin (cours quotidien en euros)", btc[-1][0], [p for _, p in btc], relative=True,
+            name="Bitcoin")  # fmt: skip
     if settings.publish_etf:
         from energy_briefing.sources.yahoo_etf import ETFS, GOLD
 
         gold = _closes("commodity_prices", GOLD)
         if gold:
-            add("Or (once troy)", gold[-1][0].isoformat(), [c for _, c in gold], relative=True)
+            add("Or (once troy)", gold[-1][0].isoformat(), [c for _, c in gold], relative=True,
+                name="Or")  # fmt: skip
         for symbol, name, _ in ETFS:
             series = _closes("etf_prices", symbol)
             if series:
                 add(f"ETF {name} ({symbol})", series[-1][0].isoformat(),
-                    [c for _, c in series], relative=True)  # fmt: skip
+                    [c for _, c in series], relative=True, name=name)  # fmt: skip
     moves.sort(key=lambda m: m[0], reverse=True)
     return [fact for _, fact in moves[:limit]]
 
