@@ -59,7 +59,7 @@ services:
     # Flux temps réel du bitcoin (energy stream). En local, « uv run energy stream » suffit.
     profiles: [full]
     build: .
-    command: ["uv", "run", "--no-sync", "energy", "stream"]
+    command: ["energy", "stream"]
     environment:
       QDB_HOST: questdb
     depends_on:
@@ -70,7 +70,7 @@ services:
     # La page « Point Marché », même image que le serveur MCP, en lecture seule.
     profiles: [full]
     build: .
-    command: ["uv", "run", "--no-sync", "energy", "web", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["energy", "web", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       QDB_HOST: questdb
       QDB_READONLY_USER: ${QDB_READONLY_USER:-reader}

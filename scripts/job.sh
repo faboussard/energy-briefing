@@ -29,7 +29,7 @@ if [ "${1:-}" = "disk" ]; then
 fi
 
 echo "=== $(date -Is) energy $*"
-docker compose -f docker-compose.prod.yml run --rm -T jobs uv run --no-sync energy "$@"
+docker compose -f docker-compose.prod.yml run --rm -T jobs energy "$@"
 STATUS=$?
 if [ "$STATUS" -ne 0 ] && [ "$QUIET" -eq 0 ]; then
     alert "Échec de « energy $* » (code $STATUS). Journal : logs/ sur le VPS."

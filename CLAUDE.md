@@ -40,6 +40,7 @@ remote `origin` = `git@fanny:faboussard/energy-briefing.git`.
 | Tests / lint | `uv run pytest` / `uv run ruff check .` |
 | Tests rapides (sans Docker) | `uv run pytest -m "not integration"` |
 | Production (VPS) | voir `DEPLOYMENT.md` ; tâches : `scripts/job.sh daily` |
+| Déploiement | push sur `main` → CI/CD (`.github/workflows/ci.yml`, `scripts/deploy.sh`) |
 
 Requêtes manuelles : console QuestDB sur http://127.0.0.1:9000, ou en Python :
 
@@ -134,6 +135,10 @@ Notes propres à une machine (GPU, disque, chemins) : `CLAUDE.local.md`, non ver
 - Point du jour, blocs bitcoin, or et ETF : les variations partent au modèle en toutes lettres
   (`facts.trend` : « baisse de 29,7 % ») ; Qwen3 8B inversait le sens des nombres signés.
   Extrêmes nommés `highest_1d` / `lowest_1d` (un jour où tout monte, la plus basse est une hausse).
+- Image Docker en deux étapes, sans uv à l'exécution : commandes `energy …` (venv dans le PATH),
+  pas `uv run`. Paquet installé sans mode éditable : monter `src/` ne change pas le code exécuté.
+- Plafonds mémoire par service (`mem_limit` dans `docker-compose.prod.yml`) : à relever si un
+  service est tué (OOM) après un changement.
 - Page web : aucune erreur technique à l'écran. Chaque bloc passe par `section(id, ...)` dans
   `index.html` et affiche « Données non disponibles pour le moment. » en cas d'échec.
 

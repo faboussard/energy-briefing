@@ -1,0 +1,127 @@
+# Intégration et déploiement continus.
+#
+#   push / pull request  ->  test  ->  build (image + scan de sécurité)
+#   push sur main        ->  test  ->  build  ->  publication ghcr.io  ->  deploy (VPS)  ->  vérification
+#
+# Le VPS ne construit plus rien : il télécharge une image déjà testée et analysée, étiquetée
+# par le commit (traçable, et un retour arrière = redéployer l'étiquette précédente).
+# Actions épinglées par commit (et non par étiquette, modifiable) : une action compromise ne
+# peut pas changer le code exécuté ici sans une modification visible de ce fichier.
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: # relancer un déploiement à la main (onglet Actions)
+
+concurrency:
+  # Deux déploiements ne se chevauchent jamais ; une pull request remplace son run précédent.
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read # moindre privilège : chaque job demande seulement ce qu'il lui faut
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  test:
+    name: Lint et tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.4" # même version que le Dockerfile
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Lint (ruff)
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: Image QuestDB des tests d'intégration
+        run: docker pull -q questdb/questdb:10.2.0
+      - name: Tests (unitaires + intégration sur un QuestDB jetable)
+        run: uv run pytest -q
+
+  build:
+    name: Image Docker
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write # publication sur ghcr.io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Construction (cache des couches dans GitHub Actions)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Scan de sécurité (Trivy) - échoue sur une faille critique corrigeable
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 \
+            image --quiet --exit-code 1 --severity CRITICAL --ignore-unfixed \
+            "$IMAGE:${{ github.sha }}"
+      - name: Taille de l'image
+        run: docker image ls "$IMAGE" --format '{{.Tag}} {{.Size}}' >> "$GITHUB_STEP_SUMMARY"
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publication (avec SBOM et attestation de provenance)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          sbom: true
+          provenance: mode=max
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha
+
+  deploy:
+    name: Déploiement sur le VPS
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Environnement GitHub « production » : secrets propres, historique des déploiements, et
+    # possibilité d'exiger une validation manuelle avant chaque mise en ligne.
+    environment:
+      name: production
+      url: ${{ vars.SITE_URL }}
+    permissions:
+      contents: read
+      packages: read # le VPS télécharge l'image avec ce jeton, valable le temps du job
+    steps:
+      - name: Clé SSH de déploiement
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Déploiement (scripts/deploy.sh sur le VPS, retour arrière automatique en cas d'échec)
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        # La clé ne peut lancer que deploy.sh (authorized_keys : command=...,restrict) ; le jeton
+        # passe par l'entrée standard, jamais dans la ligne de commande ni dans les journaux.
+        run: printf '%s' "$TOKEN" | ssh -i ~/.ssh/deploy -o BatchMode=yes "$TARGET" deploy "$GITHUB_SHA"
+      - name: Vérification depuis Internet
+        run: |
+          for path in / /api/config; do
+            curl -fsS -o /dev/null -w "$path -> %{http_code} en %{time_total}s\n" "${{ vars.SITE_URL }}$path"
+          done | tee -a "$GITHUB_STEP_SUMMARY"
