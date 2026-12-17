@@ -68,7 +68,7 @@ def test_article_page_is_indexable():
     assert data["headline"] == post.title
 
 
-@pytest.mark.parametrize("slug", ["inconnu", "..%2F..%2Fetc%2Fpasswd", "Majuscules"])
+@pytest.mark.parametrize("slug", ["inconnu", "..%2F..%2Fetc%2Fhosts", "Majuscules"])
 def test_unknown_or_invalid_slug_is_404(slug):
     assert client.get(f"/blog/{slug}").status_code == 404
 

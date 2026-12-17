@@ -43,7 +43,7 @@ x-app-env: &app-env
   # Rien de secret : ces valeurs apparaissent dans le code HTML des pages.
   SITE_URL: ${SITE_URL:-https://market-brief.duckdns.org}
   AUTHOR_LINKS: ${AUTHOR_LINKS:-https://www.linkedin.com/in/fanny-boussard-5895b788/,https://github.com/faboussard}
-  GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
+  GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-pl36u9ofsF6jqpNHVPct9X6Looqw4bmErzEykjI9Q-8}
 
 services:
   questdb:
