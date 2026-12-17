@@ -230,7 +230,7 @@ def news(hours: int = Query(72, ge=1, le=720)) -> list[dict]:
 @app.get("/api/news/themes")
 @cached
 def news_themes(days: int = Query(3, ge=1, le=14)) -> list[dict]:
-    """Page Actualités : les trois plus grands sujets récents de chaque rubrique."""
+    """Page Actualités : les deux plus grands sujets récents de chaque rubrique."""
     return facts.news_by_theme(days=days)
 
 

@@ -9,17 +9,22 @@ from energy_briefing import db, facts, llm
 from energy_briefing.config import settings
 
 SYSTEM_PROMPT = """\
-Tu es analyste des marchés de l'énergie (électricité et gaz){scope} pour un public de
-professionnels français. Tu rédiges le point quotidien en français, en Markdown, en {words} mots.
+Tu es analyste des marchés pour un public de professionnels français : énergie (électricité et
+gaz){scope}. Tu rédiges le point quotidien en français, en Markdown, en {words} mots.
 
 Structure imposée :
-## <un titre informatif d'une ligne>
-**L'essentiel** : trois puces courtes.
+## <titre d'une ligne : le fait le plus marquant du jour>
+**L'essentiel** : trois puces courtes, sur des rubriques différentes.
 ### Électricité
 ### Gaz
-{sections}### À surveiller
-
+{sections}
 Règles :
+- Le titre annonce le fait le plus marquant du jour, toutes rubriques confondues, et pas
+  l'électricité ou le gaz par défaut. highlights classe les mouvements du jour du plus au
+  moins inhabituel (vs_usual : comparé à la variation quotidienne habituelle du même marché) :
+  titre sur le premier, avec son sens exact (change). Exception : si le premier sujet de
+  top_stories est repris par au moins 5 médias (media_count), tu peux titrer sur lui.
+  Sans highlights, titre sur le mouvement de prix le plus net des données.
 - Utilise UNIQUEMENT les chiffres fournis dans les données, sans en calculer de nouveaux :
   les écarts (change_..._pct en %, change_..._pt en points) sont déjà calculés.
   Unité de l'électricité et du gaz : €/MWh. Nombres à la française (280,2 €/MWh ; -11,7 %).
@@ -27,13 +32,15 @@ Règles :
 - Les prix d'électricité sont les prix day-ahead (fixés la veille pour le lendemain) : écris
   « prix day-ahead » ou « prix spot », jamais « jour-avant ».
   Si les prix de demain sont fournis, commente-les : c'est l'information la plus fraîche.
-- Tu ne relies une actualité à un mouvement de prix QUE si l'article parle du même produit
-  (électricité ou gaz) et du même sens (hausse ou baisse). Présente-le comme une explication
-  possible (« ce repli peut refléter… ») avec un lien Markdown [titre](lien) vers l'article.
-- top_stories liste les sujets les plus repris par les médias ces 7 derniers jours
-  (media_count = nombre de médias). Cite le premier dans « À surveiller » s'il concerne
-  l'énergie en France ou en Europe, avec un lien Markdown [titre](lien), sans le relier à un
-  mouvement de prix s'il n'en parle pas.
+- news regroupe l'actualité par rubrique (énergie, bitcoin, or, bourse et ETF) : les deux
+  sujets principaux de chacune, du plus au moins repris (media_count = nombre de médias).
+  Une section peut citer un sujet de sa rubrique avec un lien Markdown [titre](lien). Tu ne
+  relies une actualité à un mouvement de prix QUE si l'article parle du même produit et du
+  même sens (hausse ou baisse) : présente-le comme une explication possible (« ce repli peut
+  refléter… »). Ne fais pas de liste d'articles : la liste des actualités est ajoutée
+  automatiquement après ton texte. N'écris ni section « Actualités » ni « À surveiller ».
+- top_stories liste les sujets les plus repris par les médias ces 7 derniers jours, toutes
+  rubriques confondues.
 - N'invente aucune cause (demande, météo, nucléaire, éolien, géopolitique…) ni aucune
   tendance absente des données. Sans article qui explique un mouvement, décris le mouvement
   sans l'expliquer.
@@ -87,8 +94,9 @@ ETF_RULE = """\
   la dernière séance, change_1m sur un mois, change_ytd depuis le 1er janvier, change_1y sur
   un an), à reprendre telles quelles, sans changer le sens. Cite la plus haute variation de
   la séance (highest_1d) et la plus basse (lowest_1d) avec leur sens exact (un jour où tout
-  monte, la plus basse est aussi une hausse), puis un ETF de la famille Énergie. Cours
-  indicatifs (Yahoo Finance) : précise-le une fois.
+  monte, la plus basse est aussi une hausse), puis le S&P 500 (SPY) et le MSCI World (URTH)
+  s'ils ne sont pas déjà cités. Ce sont des ETF de grands indices actions (family : Monde,
+  États-Unis, Europe). Cours indicatifs (Yahoo Finance) : précise-le une fois.
 """
 GOLD_RULE = """\
 - Section Or, une ou deux phrases : gold donne le cours de l'or (close_usd_oz, en dollars
@@ -129,11 +137,15 @@ def system_prompt(
         rules.append(GAS_RULE_MONTHLY)
     extra = [
         name
-        for name, present in (("le bitcoin", bitcoin), ("l'or", gold), ("quelques ETF", etf))
+        for name, present in (
+            ("le bitcoin", bitcoin),
+            ("l'or", gold),
+            ("les ETF des grands indices", etf),
+        )
         if present
     ]
     return SYSTEM_PROMPT.format(
-        scope=f", et tu suis aussi {_join(extra)}," if extra else "",
+        scope=f", mais aussi {_join(extra)}" if extra else "",
         words="300 à 500" if extra else "250 à 400",
         sections=("### Bitcoin\n" if bitcoin else "")
         + ("### Or\n" if gold else "")
@@ -174,7 +186,8 @@ def build_prompt(snapshot: dict) -> str:
     # stockages étaient fournis : on la retire, et on nomme les stockages sans ambiguïté.
     if not snapshot.get("gas"):
         snapshot.pop("gas", None)
-    for key in ("gas_monthly", "bitcoin", "etf", "gold"):  # bloc vide : retiré, pas « absent »
+    for key in ("gas_monthly", "bitcoin", "etf", "gold", "highlights", "news"):
+        # Bloc vide : retiré, pas « absent ».
         if not snapshot.get(key):
             snapshot.pop(key, None)
     for key in ("bitcoin", "etf", "gold"):  # sens des variations écrit en toutes lettres
@@ -187,8 +200,48 @@ def build_prompt(snapshot: dict) -> str:
     return f"Date du point : {snapshot['date']}.\n\nDonnées du jour (JSON) :\n{data}"
 
 
+def news_by_rubric() -> list[dict]:
+    """Les deux sujets principaux de chaque rubrique (énergie, bitcoin, or, bourse et ETF), tels
+    que la page Actualités les affiche : nom de la rubrique, titres, liens, nombre de médias."""
+    return [
+        {
+            "rubric": group["name"],
+            "stories": [
+                {
+                    "title": story["title"],
+                    "link": story["link"],
+                    "source": story["source"],
+                    "media_count": story["media_count"],
+                    "summary": story["summary"][:300],
+                }
+                for story in group["stories"]
+            ],
+        }
+        for group in facts.news_by_theme(days=3, per_theme=2)
+    ]
+
+
+def news_section(news: list[dict]) -> str:
+    """Section « Actualités » ajoutée par le code, pas par le modèle : titres et liens exacts,
+    deux par rubrique. Un petit modèle recopie mal une liste de liens."""
+    if not news:
+        return ""
+    lines = ["### Actualités", ""]
+    for group in news:
+        links = [
+            f"[{s['title'].replace('[', '(').replace(']', ')')}]({s['link']}) ({s['source']})"
+            for s in group["stories"]
+        ]
+        lines.append(f"- **{group['rubric']}** : {' ; '.join(links)}")
+    return "\n".join(lines)
+
+
 def generate(day: date | None = None, dry_run: bool = False) -> dict:
     snapshot = facts.snapshot(day)
+    # Pour le point du jour seulement (calculs plus lourds que ceux du site) : les mouvements
+    # les plus inhabituels (titre) et l'actualité par rubrique, à la place du fil récent.
+    snapshot["highlights"] = facts.highlights(date.fromisoformat(snapshot["date"]))
+    snapshot["news"] = news_by_rubric()
     prompt = build_prompt(snapshot)
     if dry_run:
         return {"date": snapshot["date"], "model": None, "content": prompt}
@@ -203,6 +256,8 @@ def generate(day: date | None = None, dry_run: bool = False) -> dict:
     if settings.brief_proofread:
         content, status = proofread(content)
         print(f"relecture : {status}", file=sys.stderr)
+    if section := news_section(snapshot["news"]):
+        content = f"{content.rstrip()}\n\n{section}\n"
     d = date.fromisoformat(snapshot["date"])
     db.write_rows(
         "briefings",

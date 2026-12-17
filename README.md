@@ -5,9 +5,9 @@ assistant qui répond aux questions en interrogeant les données en direct. Le t
 par un **modèle de langage open source** ; tous les chiffres sont calculés en SQL.
 
 - **Données** : prix day-ahead de l'électricité (France, Allemagne) depuis 2015, remplissage des stockages de gaz (France, Allemagne, UE) depuis 2015, actualités
-  énergie françaises et internationales, **bitcoin en temps réel** (chaque transaction de
+  françaises et internationales (énergie, bitcoin, or, bourse et ETF), **bitcoin en temps réel** (chaque transaction de
   Kraken, Coinbase et Bitstamp, plusieurs millions de lignes par jour), le cours de l'or et
-  une sélection d'ETF.
+  les ETF des grands indices (MSCI World, S&P 500…).
 - **Temps réel** : flux WebSocket -> QuestDB (ILP) -> vues matérialisées d'une minute ->
   archive Parquet, uniquement avec des outils libres.
 - **Stockage** : [QuestDB](https://questdb.io), base de données de séries temporelles.
@@ -99,7 +99,7 @@ Le serveur MCP se branche aussi sur Claude Code :
 | `src/energy_briefing/sources/yahoo_ttf.py` | Clôtures TTF via Yahoo Finance (indicatif, non officiel). |
 | `src/energy_briefing/sources/insee.py` | TTF, moyenne mensuelle depuis avril 2015 (Insee, série 010767333, Licence Ouverte 2.0) : le prix du gaz publié sur le site. |
 | `src/energy_briefing/sources/coingecko.py` | Cours quotidien du bitcoin en euros et en dollars (un an, sans clé ; mention « Data provided by CoinGecko »). |
-| `src/energy_briefing/sources/yahoo_etf.py` | Clôtures des 9 ETF suivis (énergie, bitcoin, grands indices) et de l'or (`GC=F`), seulement si `PUBLISH_ETF=true`. |
+| `src/energy_briefing/sources/yahoo_etf.py` | Clôtures des 8 ETF de grands indices (MSCI World, S&P 500, Nasdaq-100, émergents, STOXX 600, CAC 40, DAX) et de l'or (`GC=F`), seulement si `PUBLISH_ETF=true`. |
 | `src/energy_briefing/stream.py` | Flux temps réel : une connexion WebSocket par plateforme (reconnexion automatique), lignes normalisées, écriture ILP par lots d'une seconde, tampon en mémoire si la base ne répond plus. |
 | `src/energy_briefing/archive.py` | Conversion des journées closes du flux au format Parquet ; statistiques de stockage. |
 | `src/energy_briefing/sources/news.py` | 18 flux RSS gratuits : médias spécialisés, et grands médias généralistes filtrés sur l'énergie. Titre, chapô, lien, langue. |
@@ -135,7 +135,7 @@ Le serveur MCP se branche aussi sur Claude Code :
 | Gaz TTF | Yahoo Finance (`TTF=F`, contrat coté au NYMEX) | 10/2017 → | clôture quotidienne | **non officiel, redistribution interdite** : collecté pour l'usage local, jamais publié (`PUBLISH_TTF=false` par défaut) |
 | Bitcoin, transactions | API WebSocket publiques de [Kraken](https://docs.kraken.com), [Coinbase Exchange](https://docs.cdp.coinbase.com/exchange) et [Bitstamp](https://www.bitstamp.net/websocket/v2/) | depuis le lancement du flux (transactions : 30 jours, carnet : 7 jours ; bougies d'une minute : sans limite) | chaque transaction, chaque changement du meilleur prix (Kraken) | données de marché publiques, sans clé ; le site n'affiche que des agrégats |
 | Bitcoin, cours quotidien | [CoinGecko](https://www.coingecko.com) | 365 jours (limite de l'API sans clé) | quotidienne (0 h UTC) | gratuit, mention « Data provided by CoinGecko » avec lien obligatoire |
-| ETF (9 fonds) | Yahoo Finance | 2015 → (2024 pour les ETF bitcoin) | clôture quotidienne | **redistribution interdite par les conditions de Yahoo** : publié seulement si `PUBLISH_ETF=true` (décision de l'éditrice du site) |
+| ETF (8 fonds de grands indices) | Yahoo Finance | 2015 → | clôture quotidienne | **redistribution interdite par les conditions de Yahoo** : publié seulement si `PUBLISH_ETF=true` (décision de l'éditrice du site) |
 | Or | Yahoo Finance (`GC=F`, contrat à terme COMEX le plus proche, $/once troy) | 2015 → | clôture quotidienne | même statut et même réglage que les ETF (`PUBLISH_ETF`) |
 | Actualités | Spécialisés : Connaissance des Énergies, Révolution Énergétique, L'EnerGeek, Le Monde Énergies, Clean Energy Wire, Energy Monitor, LNG Prime, World Nuclear News, The Guardian. Généralistes, filtrés sur l'énergie : OilPrice.com, Le Figaro, Le Parisien, franceinfo, BFM, Libération, L'Express, 20 Minutes, Reporterre | flux du moment | — | titre, chapô et lien seulement ; certains articles des grands médias sont réservés aux abonnés. Le fil du site ne montre que les spécialisés ; tous comptent pour « les sujets qui font parler » |
 
@@ -251,7 +251,8 @@ d'environnement.
 - « À la une » : regroupement par mots des titres, sans modèle de langage.
   Deux sujets voisins (deux annonces nucléaires du même discours) peuvent être fusionnés.
 - Rubriques des actualités : par mots-clés (`stories.THEMES`), explicables mais imparfaites
-  (« bombe à hydrogène » finit dans les renouvelables). Un sujet sans mot-clé n'apparaît pas.
+  (« bombe à hydrogène » finit dans l'énergie). Quatre rubriques : Énergie, Bitcoin et cryptos, Or
+  et métaux précieux, Bourse et ETF ; deux sujets chacune. Un sujet sans mot-clé n'apparaît pas.
 - Limites et cache de l'assistant public en mémoire : ils repartent de zéro au redémarrage du site.
 - Bitcoin : les statistiques « sur 24 h » et la variation sur 24 h n'apparaissent qu'après
   24 h de flux ; avant, le site affiche la durée réellement couverte. Le cours quotidien

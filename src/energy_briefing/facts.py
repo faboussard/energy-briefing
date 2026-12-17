@@ -9,6 +9,7 @@ Les journées sont celles de Paris : une journée de livraison d'électricité c
 """
 
 import logging
+import statistics
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -408,7 +409,7 @@ def gold_history(days: int = 365) -> dict:
     }
 
 
-def news_by_theme(days: int = 3, per_theme: int = 3) -> list[dict]:
+def news_by_theme(days: int = 3, per_theme: int = 2) -> list[dict]:
     """Page Actualités : les plus grands sujets récents de chaque rubrique (stories.by_theme),
     avec le chapô de l'article principal."""
     from energy_briefing.sources.news import SPECIALIZED, strip_boilerplate
@@ -434,6 +435,89 @@ def news_by_theme(days: int = 3, per_theme: int = 3) -> list[dict]:
             # Articles déjà en base, enregistrés avant le nettoyage du chapô à l'ingestion.
             story["summary"] = strip_boilerplate(story["summary"])
     return result
+
+
+# --- Faits marquants ---------------------------------------------------------------------------
+#
+# Le titre du point du jour annonce le fait le plus marquant, toutes rubriques confondues. Une
+# variation brute ne suffit pas à comparer des marchés : l'électricité varie de 20 % d'un jour à
+# l'autre sans que ce soit rare, l'or rarement de plus de 2 %. On mesure donc chaque variation
+# du jour à l'aune de la variation quotidienne habituelle du même marché (écart type des
+# variations sur un an) : 3 fois l'habituel est plus marquant que 1,2 fois, quel que soit le marché.
+
+MIN_HISTORY = 30  # variations nécessaires pour juger de ce qui est habituel
+
+
+def _unusual(values: list[float], relative: bool) -> tuple[float, float] | None:
+    """(variation du dernier jour, multiple de la variation habituelle), ou None.
+
+    relative : variation en % (cours) ; sinon en valeur (électricité en €/MWh, qui peut
+    approcher de zéro ou devenir négative, ce qui rend un pourcentage trompeur)."""
+    if relative:
+        changes = [(b - a) / abs(a) * 100 for a, b in zip(values, values[1:], strict=False) if a]
+    else:
+        changes = [b - a for a, b in zip(values, values[1:], strict=False)]
+    if len(changes) <= MIN_HISTORY:
+        return None
+    usual = statistics.pstdev(changes[:-1])
+    if not usual:
+        return None
+    return changes[-1], abs(changes[-1]) / usual
+
+
+def _closes(table: str, symbol: str, days: int = 400) -> list[tuple[date, float]]:
+    rows = db.query(
+        f"SELECT ts, close FROM {table} WHERE symbol = %s "  # table : liste fixe, pas une saisie
+        "AND ts >= dateadd('d', %s, now()) ORDER BY ts",
+        (symbol, -days),
+    )
+    return [(r["ts"].date(), r["close"]) for r in rows]
+
+
+def highlights(today: date | None = None, limit: int = 3) -> list[dict]:
+    """Les mouvements les plus inhabituels du jour, du plus au moins marquant : électricité,
+    bitcoin, or et ETF. Tout est calculé ici ; le modèle n'a qu'à choisir le premier."""
+    today = today or paris_today()
+    moves = []  # (multiple, fait)
+
+    def add(market: str, day: str, values: list[float], relative: bool, unit: str = "") -> None:
+        result = _unusual(values, relative)
+        if result is None:
+            return
+        change, multiple = result
+        fact = {"market": market, "day": day}
+        if relative:
+            fact["change"] = trend(round(change, 1))
+        else:
+            word = "hausse" if change > 0 else "baisse"
+            fact["change"] = f"{word} de {abs(change):.1f} {unit}".replace(".", ",")
+        fact["vs_usual"] = f"{multiple:.1f} fois la variation quotidienne habituelle".replace(
+            ".", ","
+        )
+        moves.append((multiple, fact))
+
+    for zone in settings.power_zones:
+        days = daily_power_range(zone, today - timedelta(days=366), today)
+        if days and days[-1]["day"] == today.isoformat():
+            label = {"FR": "France", "DE": "Allemagne"}.get(zone, zone)
+            add(f"Électricité {label} (prix day-ahead moyen du jour)", days[-1]["day"],
+                [d["avg"] for d in days], relative=False, unit="€/MWh")  # fmt: skip
+    btc = bitcoin_daily("EUR", 366)
+    if btc:
+        add("Bitcoin (cours quotidien en euros)", btc[-1][0], [p for _, p in btc], relative=True)
+    if settings.publish_etf:
+        from energy_briefing.sources.yahoo_etf import ETFS, GOLD
+
+        gold = _closes("commodity_prices", GOLD)
+        if gold:
+            add("Or (once troy)", gold[-1][0].isoformat(), [c for _, c in gold], relative=True)
+        for symbol, name, _ in ETFS:
+            series = _closes("etf_prices", symbol)
+            if series:
+                add(f"ETF {name} ({symbol})", series[-1][0].isoformat(),
+                    [c for _, c in series], relative=True)  # fmt: skip
+    moves.sort(key=lambda m: m[0], reverse=True)
+    return [fact for _, fact in moves[:limit]]
 
 
 def _optional(compute, label: str) -> dict:
@@ -817,7 +901,11 @@ def etf_facts() -> dict:
 
 def etf_history(days: int = 365) -> dict:
     """Performance comparée sur la période : chaque ETF en base 100 au début de la fenêtre
-    (ou à sa première cotation, pour un ETF plus jeune). Calculé ici, pas dans le navigateur."""
+    (ou à sa première cotation, pour un ETF plus jeune). Calculé ici, pas dans le navigateur.
+    Seulement les ETF suivis : ceux retirés de la liste restent en base, sans être affichés."""
+    from energy_briefing.sources.yahoo_etf import ETFS
+
+    followed = {symbol for symbol, _, _ in ETFS}
     rows = db.query(
         "SELECT ts, symbol, close FROM etf_prices WHERE ts >= dateadd('d', %s, now()) ORDER BY ts",
         (-days,),
@@ -825,6 +913,8 @@ def etf_history(days: int = 365) -> dict:
     series: dict[str, list] = {}
     base: dict[str, float] = {}
     for r in rows:
+        if r["symbol"] not in followed:
+            continue
         first = base.setdefault(r["symbol"], r["close"])
         series.setdefault(r["symbol"], []).append(
             [r["ts"].date().isoformat(), round(r["close"] / first * 100, 2)]

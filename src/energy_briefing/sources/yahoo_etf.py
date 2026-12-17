@@ -4,10 +4,11 @@ Donnée indicative. Les conditions de Yahoo interdisent la redistribution : comm
 le téléchargement et la publication dépendent d'un réglage (PUBLISH_ETF), coupé par défaut.
 Stooq, piste gratuite étudiée, protège désormais ses fichiers par un test anti-robot.
 
-Trois familles, pour relier la page aux autres rubriques du site :
-- énergie : pétrole et gaz américains, énergies propres, uranium ;
-- bitcoin : les deux plus gros ETF « spot » (adossés à des bitcoins détenus) ;
-- grands indices : monde, États-Unis, France, Europe.
+Les ETF les plus suivis, ceux des grands indices actions, en trois familles :
+- monde : MSCI World (en dollars à New York, en euros à Paris) et pays émergents ;
+- États-Unis : S&P 500 et Nasdaq-100 ;
+- Europe : STOXX Europe 600, CAC 40 et DAX.
+Le bitcoin et l'or ont leur propre rubrique : pas d'ETF bitcoin ni d'ETF sectoriel ici.
 """
 
 from datetime import UTC, date, datetime, timedelta
@@ -19,17 +20,16 @@ SOURCE = "yahoo (indicatif)"
 
 # (symbole Yahoo, nom affiché, famille)
 ETFS: list[tuple[str, str, str]] = [
-    ("XLE", "Energy Select Sector SPDR (pétrole et gaz US)", "energie"),
-    ("ICLN", "iShares Global Clean Energy", "energie"),
-    ("URA", "Global X Uranium", "energie"),
-    ("IBIT", "iShares Bitcoin Trust", "bitcoin"),
-    ("FBTC", "Fidelity Wise Origin Bitcoin Fund", "bitcoin"),
-    ("URTH", "iShares MSCI World", "indices"),
-    ("SPY", "SPDR S&P 500", "indices"),
-    ("CAC.PA", "Amundi CAC 40", "indices"),
-    ("EXSA.DE", "iShares STOXX Europe 600", "indices"),
+    ("URTH", "iShares MSCI World", "monde"),
+    ("CW8.PA", "Amundi MSCI World (Paris)", "monde"),
+    ("EEM", "iShares MSCI Emerging Markets", "monde"),
+    ("SPY", "SPDR S&P 500", "usa"),
+    ("QQQ", "Invesco QQQ (Nasdaq-100)", "usa"),
+    ("EXSA.DE", "iShares STOXX Europe 600", "europe"),
+    ("CAC.PA", "Amundi CAC 40", "europe"),
+    ("EXS1.DE", "iShares Core DAX", "europe"),
 ]
-FAMILIES = {"energie": "Énergie", "bitcoin": "Bitcoin", "indices": "Grands indices"}
+FAMILIES = {"monde": "Monde", "usa": "États-Unis", "europe": "Europe"}
 
 # Matières premières (table commodity_prices), même API et même réglage de publication.
 # GC=F : contrat à terme sur l'or du COMEX (échéance la plus proche), en dollars par once

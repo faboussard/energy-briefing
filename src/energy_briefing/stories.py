@@ -36,21 +36,6 @@ STOPWORDS = set(
     """.split()
 )
 
-# Repérage des articles qui parlent d'énergie, pour les flux généralistes. Comparaison sans
-# accents. Racines (début de mot) et mots entiers (sigles courts, mots ambigus).
-ENERGY_PREFIXES = (
-    "energ", "electri", "gazier", "gaziere", "nucleai", "nuclear", "reacteur", "reactor",
-    "petrol", "carburant", "eolien", "eolienne", "solaire", "photovolt", "renouvel", "renewabl",
-    "hydrogen", "hydroelectr", "charbon", "uranium", "batteri", "fioul", "chauffag", "raffin",
-    "refiner", "gazoduc", "oleoduc", "pipeline",
-)  # fmt: skip
-ENERGY_WORDS = {
-    "gaz", "gas", "epr", "epr2", "smr", "smrs", "gnl", "lng", "oil", "wind", "solar", "coal",
-    "carbon", "carbone", "co2", "opep", "opec", "brent", "baril", "barils", "barrel", "barrels",
-    "edf", "engie", "totalenergies", "rte", "enedis", "grdf", "power", "grid", "centrale",
-    "centrales", "barrage", "barrages", "diesel", "gazole", "kwh", "mwh", "twh", "gw", "mw",
-}  # fmt: skip
-
 
 def fold(text: str) -> str:
     """Minuscules sans accents : « Réacteur » -> « reacteur »."""
@@ -60,10 +45,6 @@ def fold(text: str) -> str:
 
 def words(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", fold(text))
-
-
-def is_energy(text: str) -> bool:
-    return any(w in ENERGY_WORDS or w.startswith(ENERGY_PREFIXES) for w in words(text))
 
 
 # « huit EPR2 », « 8 EPR2 » et « eight EPR2 » : même nombre.
@@ -157,61 +138,78 @@ def top_stories(articles: list[dict], limit: int = 6, min_sources: int = 2) -> l
     return stories[:limit]
 
 
-# Rubriques de la page Actualités, dans l'ordre d'affichage : (clé, nom, racines, mots entiers).
-# Comparaison sans accents, comme is_energy. Un sujet va dans la rubrique dont il cite le plus
-# de mots ; à égalité, la première de la liste. « electrique » seul ne compte pas pour
-# l'électricité : « voiture électrique » doit aller dans la mobilité.
-THEMES: list[tuple[str, str, tuple[str, ...], set[str]]] = [
+# Rubriques de la page Actualités et du point du jour, dans l'ordre d'affichage :
+# (clé, nom, racines, mots entiers, expressions). Comparaison sans accents. Un sujet va dans la
+# rubrique dont il cite le plus de mots ; à égalité, la rubrique la plus précise (bitcoin, or,
+# bourse) l'emporte sur l'énergie : « le minage de bitcoin consomme de l'électricité » parle
+# d'abord du bitcoin. Expressions : expressions régulières sur le texte sans accents, pour ce
+# qu'un mot seul ne suffit pas à repérer (« l'or » et non la conjonction « or », « S&P 500 »).
+THEMES: list[tuple[str, str, tuple[str, ...], set[str], tuple[str, ...]]] = [
     (
-        "nucleaire", "Nucléaire",
-        ("nuclea", "reacteur", "reactor", "uranium", "atomi", "flamanvil", "framatom"),
-        {"epr", "epr2", "smr", "smrs", "asn", "asnr", "orano", "iaea", "aiea"},
+        "energie", "Énergie",
+        ("energ", "electricit", "gazier", "gaziere", "nucleai", "nuclear", "reacteur", "reactor",
+         "atomi", "flamanvil", "uranium", "petrol", "carburant", "eolien", "solaire", "photovolt",
+         "renouvel", "renewabl", "hydrogen", "hydroelectr", "biomass", "biogaz", "biomethan",
+         "geotherm", "agrivolt", "charbon", "batteri", "fioul", "chauffag", "raffin", "refiner",
+         "gazoduc", "oleoduc", "pipeline", "methanier", "interconnex", "delestag", "decarbon"),
+        {"gaz", "gas", "epr", "epr2", "smr", "smrs", "asn", "asnr", "orano", "gnl", "lng", "oil",
+         "wind", "solar", "coal", "brent", "wti", "baril", "barils", "barrel", "barrels", "opep",
+         "opec", "crude", "ttf", "edf", "engie", "totalenergies", "rte", "enedis", "grdf",
+         "power", "grid", "centrale", "centrales", "barrage", "barrages", "diesel", "gazole",
+         "kwh", "mwh", "twh", "gw", "mw", "arenh", "blackout", "co2"},
+        (),
     ),
     (
-        "renouvelables", "Renouvelables",
-        ("eolien", "solaire", "photovolt", "renouvel", "renewabl", "hydroelectr", "biomass",
-         "biogaz", "biomethan", "geotherm", "hydrogen", "offshore", "agrivolt"),
-        {"wind", "solar", "pv", "barrage", "barrages", "hydro"},
+        "bitcoin", "Bitcoin et cryptos",
+        ("bitcoin", "crypto", "blockchain", "ethereum", "stablecoin"),
+        {"btc", "eth", "ether", "binance", "coinbase", "kraken", "bitstamp", "tether", "usdt",
+         "usdc", "solana", "xrp", "halving", "satoshi", "defi", "microstrategy"},
+        (),
     ),
     (
-        "petrole-gaz", "Pétrole et gaz",
-        ("petrol", "gazier", "gaziere", "gazoduc", "oleoduc", "pipeline", "raffin", "refiner",
-         "carburant", "fioul", "charbon", "methanier"),
-        {"gaz", "gas", "gnl", "lng", "oil", "brent", "wti", "baril", "barils", "barrel",
-         "barrels", "opep", "opec", "coal", "diesel", "gazole", "ttf", "crude"},
+        "or", "Or et métaux précieux",
+        ("lingot", "aurif"),
+        {"gold", "xau", "bullion", "comex", "platine", "platinum"},
+        (r"\bl['’ ]\s?or\b", r"\bmetal jaune\b", r"\bmetaux precieux\b"),
     ),
     (
-        "electricite", "Électricité et réseaux",
-        ("electricit", "reseau", "batteri", "interconnex", "delestag"),
-        {"grid", "rte", "enedis", "edf", "power", "kwh", "mwh", "twh", "gw", "mw", "tarif",
-         "tarifs", "trvf", "blackout", "coupure", "coupures", "stockage", "arenh"},
-    ),
-    (
-        "mobilite", "Mobilité électrique",
-        ("voiture", "vehicul", "automobil", "recharg", "mobilit", "camion"),
-        {"borne", "bornes", "tesla", "ev", "evs", "byd", "stellantis", "renault"},
-    ),
-    (
-        "climat", "Climat et sobriété",
-        ("climat", "climate", "carbone", "carbon", "emission", "decarbon", "renov", "chauffag",
-         "isolation", "sobriet", "environnement", "pollution"),
-        {"co2", "cop", "cop30", "cop31", "dpe", "ets", "giec", "ipcc"},
+        "bourse", "Bourse et ETF",
+        ("boursi", "tracker"),
+        {"bourse", "bourses", "etf", "etfs", "nasdaq", "msci", "stoxx", "dax", "ftse", "nikkei",
+         "dow", "cac", "euronext", "equities", "sp500"},
+        (r"\bs&p\b", r"\bwall street\b", r"\bstock markets?\b", r"\bmarches? actions\b"),
     ),
 ]  # fmt: skip
-THEME_NAMES = {key: name for key, name, _, _ in THEMES}
+THEME_NAMES = {key: name for key, name, *_ in THEMES}
+
+
+def _hits(text: str) -> list[tuple[int, str]]:
+    """Nombre de mots de chaque rubrique cités dans le texte : [(nombre, clé)]."""
+    tokens, folded = words(text), fold(text)
+    return [
+        (
+            sum(w in whole or w.startswith(prefixes) for w in tokens)
+            + sum(len(re.findall(p, folded)) for p in phrases),
+            key,
+        )
+        for key, _, prefixes, whole, phrases in THEMES
+    ]
 
 
 def theme(text: str) -> str | None:
     """Clé de la rubrique d'un texte (titres, chapô), ou None s'il n'en cite aucune."""
-    counts = []
-    for key, _, prefixes, whole in THEMES:
-        counts.append((sum(w in whole or w.startswith(prefixes) for w in words(text)), key))
-    best = max(counts, key=lambda c: c[0])  # à égalité : la première rubrique de la liste
-    return best[1] if best[0] else None
+    # À égalité : la rubrique la plus précise (tout sauf l'énergie), puis l'ordre de la liste.
+    count, key = max(_hits(text), key=lambda c: (c[0], c[1] != "energie"))
+    return key if count else None
+
+
+def is_topical(text: str) -> bool:
+    """L'article relève-t-il d'une rubrique du site ? Filtre des flux généralistes."""
+    return theme(text) is not None
 
 
 def by_theme(
-    articles: list[dict], specialized: tuple[str, ...] = (), per_theme: int = 3
+    articles: list[dict], specialized: tuple[str, ...] = (), per_theme: int = 2
 ) -> list[dict]:
     """Les `per_theme` plus grands sujets de chaque rubrique : [{"key", "name", "stories"}].
 
@@ -231,7 +229,7 @@ def by_theme(
         if key:
             grouped.setdefault(key, []).append(story)
     result = []
-    for key, name, _, _ in THEMES:
+    for key, name, *_ in THEMES:
         if key in grouped:
             stories = sorted(grouped[key], key=_rank, reverse=True)[:per_theme]
             result.append({"key": key, "name": name, "stories": stories})

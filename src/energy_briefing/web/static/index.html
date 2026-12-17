@@ -531,7 +531,7 @@
     <header class="view-head card">
       <span class="kicker">Bourse</span>
       <h1>ETF</h1>
-      <p>Neuf fonds cotés suivis chaque jour : énergie, bitcoin et grands indices. Cours de clôture dans la devise de cotation, donnée indicative (Yahoo Finance).</p>
+      <p>Les ETF des grands indices actions, suivis chaque jour : MSCI World, S&amp;P 500, Nasdaq-100, pays émergents, STOXX Europe 600, CAC 40 et DAX. Cours de clôture dans la devise de cotation, donnée indicative (Yahoo Finance).</p>
     </header>
     <section class="etf-card card" id="etf-table"><p class="empty">Chargement…</p></section>
     <div class="stack">
@@ -550,7 +550,7 @@
     <header class="view-head card">
       <span class="kicker">Actualités</span>
       <h1>L'essentiel de l'actualité, par thème</h1>
-      <p>Pour chaque thème, les trois plus grands sujets des trois derniers jours : un sujet repris par plusieurs médias passe devant. Les liens mènent aux articles d'origine.</p>
+      <p>Énergie, bitcoin, or, bourse et ETF : pour chaque rubrique, les deux plus grands sujets des trois derniers jours. Un sujet repris par plusieurs médias passe devant. Les liens mènent aux articles d'origine.</p>
     </header>
     <div class="news-layout">
       <div id="themes"></div>
@@ -1296,7 +1296,7 @@ const VIEW_TITLES = {
 const EXTRA_SHORTCUTS = [
   { href: "#bitcoin", name: "Bitcoin", desc: "Cours en direct, trois plateformes", color: "var(--btc)" },
   { href: "#or", name: "Or", desc: "Cours quotidien, historique depuis 2015", color: "var(--gold)" },
-  { href: "#etf", name: "ETF", desc: "Énergie, bitcoin, grands indices", color: "var(--de)" },
+  { href: "#etf", name: "ETF", desc: "S&P 500, MSCI World, CAC 40…", color: "var(--de)" },
 ];
 const marketSections = () => [...document.querySelectorAll(".market[data-market]")];
 let currentView = null;

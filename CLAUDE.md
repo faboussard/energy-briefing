@@ -112,12 +112,17 @@ Notes propres à une machine (GPU, disque, chemins) : `CLAUDE.local.md`, non ver
 - Design inspiré de la mise en page d'un site d'actualité (bandeau indigo, barre de rubriques,
   panneaux blancs, colonne « À la une »), police Open Sans servie par le site. Logo et nom
   propres au projet : ne jamais reprendre le logo ou le nom d'un média (L'EnerGeek est une source).
+- ETF suivis = grands indices (`yahoo_etf.ETFS` : MSCI World, S&P 500, Nasdaq-100, émergents,
+  STOXX 600, CAC 40, DAX), décision du 17/12/2026. Après un changement de liste : `energy
+  backfill` pour l'historique des nouveaux symboles.
 - ETF et or (Yahoo, table `etf_prices` / `commodity_prices`) : même statut que le TTF Yahoo,
   publiés seulement si `PUBLISH_ETF=true` (défaut `false`, pages ETF et Or retirées). Fanny a
   décidé le 15/12/2026 de les publier en production. Stooq : test anti-robot, ne pas le contourner.
-- Actualités : rubriques par mots-clés (`stories.THEMES`), trois sujets par rubrique sur 3 jours
-  (`facts.news_by_theme`) ; un sujet d'un seul média généraliste est écarté. Le chapô est nettoyé
-  de la phrase WordPress « L'article … est apparu en premier sur … » (`news.strip_boilerplate`).
+- Actualités : quatre rubriques par mots-clés (`stories.THEMES` : énergie, bitcoin, or, bourse et
+  ETF), deux sujets par rubrique sur 3 jours (`facts.news_by_theme`), repris tels quels en fin
+  de point du jour (`briefing.news_section`) ; un sujet d'un seul média non spécialisé est écarté
+  (`news.Feed.specialized`). « l'or » : expression régulière, « or » seul est une conjonction.
+  Le chapô est nettoyé de la phrase WordPress « L'article … est apparu en premier sur … » (`news.strip_boilerplate`).
 - Bitcoin : CoinGecko sans clé = 365 jours max ; mention « Data provided by CoinGecko » + lien
   obligatoire. Flux : tables `crypto_trades` (TTL 30 j), `crypto_quotes` (TTL 7 j), vues
   matérialisées `crypto_trades_1m` / `crypto_quotes_1m` (garder `notional` = Σ prix × qté pour

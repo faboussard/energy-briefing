@@ -351,7 +351,7 @@ def test_etf_changes_and_extremes(qdb):
     write(
         "etf_prices",
         etf_rows(
-            "XLE",
+            "URTH",
             [
                 (last - timedelta(days=365), 50.0),
                 (year_end, 80.0),
@@ -364,15 +364,15 @@ def test_etf_changes_and_extremes(qdb):
         ("symbol", "currency", "source"),
     )
     result = facts.etf_facts()
-    xle = next(e for e in result["etfs"] if e["symbol"] == "XLE")
-    assert (xle["close"], xle["family"], xle["currency"]) == (100.0, "Énergie", "USD")
+    xle = next(e for e in result["etfs"] if e["symbol"] == "URTH")
+    assert (xle["close"], xle["family"], xle["currency"]) == (100.0, "Monde", "USD")
     assert xle["change_1d_pct"] == facts._pct(100, 99)
     assert xle["change_1m_pct"] == facts._pct(100, 90)
     assert xle["change_1y_pct"] == 100.0
     if last > year_end + timedelta(days=1) and last - timedelta(days=30) > year_end:
         assert xle["change_ytd_pct"] == 25.0
     # Les deux montent : la plus basse variation reste une hausse, nommée comme telle.
-    assert result["highest_1d"]["symbol"] == "SPY" and result["lowest_1d"]["symbol"] == "XLE"
+    assert result["highest_1d"]["symbol"] == "SPY" and result["lowest_1d"]["symbol"] == "URTH"
     assert "best_1d" not in result and "worst_1d" not in result
 
 
@@ -426,7 +426,7 @@ def test_gold_reaches_the_briefing_in_words():
     prompt = briefing.build_prompt({"date": "2026-12-15", "storage": [], "gold": gold})
     assert "baisse de 1,2 %" in prompt and "hausse de 65,0 %" in prompt
     system = briefing.system_prompt(bitcoin=True, etf=True, gold=True)
-    assert "le bitcoin, l'or et quelques ETF" in system
+    assert "le bitcoin, l'or et les ETF des grands indices" in system
     assert system.index("### Bitcoin") < system.index("### Or") < system.index("### ETF")
     assert "### Or" not in briefing.system_prompt()
 
