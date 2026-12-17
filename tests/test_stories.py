@@ -1,9 +1,9 @@
-"""Regroupement des titres par sujet et filtre énergie des flux généralistes."""
+"""Regroupement des titres par sujet, rubriques et filtre des flux généralistes."""
 
 from datetime import datetime, timedelta
 
 from energy_briefing.sources import news
-from energy_briefing.stories import by_theme, cluster, is_energy, stems, theme, top_stories
+from energy_briefing.stories import by_theme, cluster, is_topical, stems, theme, top_stories
 
 T0 = datetime(2026, 12, 3, 8)
 
@@ -59,36 +59,42 @@ def test_top_stories_ranked_by_number_of_media():
     assert all("gazole" not in s["title"] for s in result)
 
 
-def test_is_energy_for_general_media_feeds():
-    assert is_energy("Nucléaire : huit EPR2 de plus")
-    assert is_energy("Le prix du gazole baisse")
-    assert is_energy("TotalEnergies rachète un parc éolien")
-    assert not is_energy("La Bourse de Paris termine en hausse")
-    assert not is_energy("Gazette des sports")  # « gaz » doit être un mot entier
+def test_is_topical_for_general_media_feeds():
+    assert is_topical("Nucléaire : huit EPR2 de plus")
+    assert is_topical("Le prix du gazole baisse")
+    assert is_topical("La Bourse de Paris termine en hausse")
+    assert is_topical("Le bitcoin repasse les 100 000 dollars")
+    assert not is_topical("Gazette des sports")  # « gaz » doit être un mot entier
+    assert not is_topical("Or, le gouvernement hésite")  # « or » conjonction
+    assert not is_topical("Le Ballon d'or attribué ce soir")
 
 
 RSS = """<?xml version="1.0"?><rss version="2.0"><channel><title>Eco</title>
-<item><title>La Bourse termine en hausse</title><link>https://example.org/1</link>
+<item><title>Le Tour de France passe par Lyon</title><link>https://example.org/1</link>
 <pubDate>Wed, 03 Dec 2026 08:00:00 +0100</pubDate></item>
 <item><title>EDF : huit EPR2 de plus</title><link>https://example.org/2</link>
 <pubDate>Wed, 03 Dec 2026 09:00:00 +0100</pubDate></item>
 </channel></rss>"""
 
 
-def test_general_feed_keeps_only_energy_articles():
+def test_general_feed_keeps_only_topical_articles():
     assert len(news.parse(RSS, "Eco", "fr")) == 2
-    rows = news.parse(RSS, "Eco", "fr", energy_only=True)
+    rows = news.parse(RSS, "Eco", "fr", filtered=True)
     assert [r["title"] for r in rows] == ["EDF : huit EPR2 de plus"]
 
 
 def test_theme_of_a_title():
-    assert theme("Macron annonce huit réacteurs EPR2") == "nucleaire"
-    assert theme("Qatar ships first LNG cargo") == "petrole-gaz"
-    assert theme("Prix de l'électricité : ce qui change au 1er février") == "electricite"
-    # « électrique » seul ne fait pas un sujet électricité : c'est la voiture qui compte.
-    assert theme("La voiture électrique gagne du terrain") == "mobilite"
-    assert theme("Éolien en mer : un nouveau parc au large de la Bretagne") == "renouvelables"
-    assert theme("Réforme du DPE : 700 000 logements concernés") == "climat"
+    assert theme("Macron annonce huit réacteurs EPR2") == "energie"
+    assert theme("Qatar ships first LNG cargo") == "energie"
+    assert theme("Prix de l'électricité : ce qui change au 1er février") == "energie"
+    assert theme("Le bitcoin chute sous les 90 000 dollars") == "bitcoin"
+    assert theme("Les ETF crypto attirent les investisseurs") == "bitcoin"  # 1-1 : le plus précis
+    assert theme("Le cours de l'or bat un record") == "or"
+    assert theme("Gold hits record high as dollar slips") == "or"
+    assert theme("Wall Street : le S&P 500 termine en hausse") == "bourse"
+    assert theme("Le CAC 40 recule à la clôture") == "bourse"
+    # Le minage consomme de l'électricité, mais le sujet est le bitcoin.
+    assert theme("Le minage de bitcoin consomme autant d'électricité que la Suisse") == "bitcoin"
     assert theme("Le Conseil européen se réunit") is None
 
 
@@ -97,12 +103,16 @@ def test_by_theme_keeps_the_biggest_stories_of_each_theme():
         article("Révolution Énergétique", f"Nouveau parc éolien numéro {i} en Bretagne", i)
         for i in range(5)
     ]
-    groups = by_theme(articles, specialized=("Révolution Énergétique", "LNG Prime"), per_theme=3)
+    articles += [
+        dict(article("Cryptoast", "Le bitcoin repasse les 100 000 dollars", 8), summary=""),
+        dict(article("BFM", "Le cours de l'or bat un record", 9), summary=""),
+    ]
+    groups = by_theme(articles, specialized=("Révolution Énergétique", "LNG Prime", "Cryptoast"))
     names = [g["key"] for g in groups]
-    # Ordre fixe des rubriques ; rubrique sans sujet absente.
-    assert names == ["nucleaire", "renouvelables", "petrole-gaz", "electricite"]
-    nuclear = groups[0]["stories"]
-    assert nuclear[0]["media_count"] == 4 and groups[0]["name"] == "Nucléaire"
-    assert len(groups[1]["stories"]) <= 3  # trois sujets au plus par rubrique
+    # Ordre fixe des rubriques ; rubrique sans sujet absente (l'or : un seul média généraliste).
+    assert names == ["energie", "bitcoin"]
+    energy = groups[0]["stories"]
+    assert energy[0]["media_count"] == 4 and groups[0]["name"] == "Énergie"
+    assert len(energy) == 2  # deux sujets par rubrique
     # Un grand média généraliste seul (Le Parisien, gazole) ne suffit pas à faire un sujet.
     assert all("gazole" not in s["title"] for g in groups for s in g["stories"])

@@ -67,3 +67,36 @@ def test_prompt_names_gas_storage_and_drops_empty_gas():
     }
     prompt = briefing.build_prompt(snapshot)
     assert '"gas_storage"' in prompt and '"gas"' not in prompt and "gas_monthly" not in prompt
+
+
+def test_prompt_puts_the_most_notable_fact_in_the_title():
+    prompt = briefing.system_prompt(gas_monthly=True, bitcoin=True, etf=True, gold=True)
+    assert "fait le plus marquant" in prompt
+    assert "pas\n  l'électricité ou le gaz par défaut" in prompt
+    assert "highlights" in prompt and "### ETF" in prompt
+    assert "À surveiller" not in prompt.split("Règles :")[0]
+
+
+def test_news_section_lists_two_stories_per_rubric_with_exact_links():
+    news = [
+        {
+            "rubric": "Bitcoin et cryptos",
+            "stories": [
+                {"title": "Le bitcoin [record]", "link": "https://a.example/1", "source": "A"},
+                {"title": "Coinbase", "link": "https://b.example/2", "source": "B"},
+            ],
+        }
+    ]
+    section = briefing.news_section(news)
+    assert section.startswith("### Actualités")
+    assert "- **Bitcoin et cryptos** : [Le bitcoin (record)](https://a.example/1) (A) ; " in section
+    assert briefing.news_section([]) == ""
+
+
+def test_highlights_measure_a_move_against_the_usual_one():
+    from energy_briefing import facts
+
+    calm = [100.0 + (i % 2) for i in range(40)] + [110.0]  # ±1 d'habitude, puis +9
+    change, multiple = facts._unusual(calm, relative=False)
+    assert change == 9.0 and multiple > 5
+    assert facts._unusual([1.0] * 10, relative=True) is None  # historique trop court

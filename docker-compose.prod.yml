@@ -1,6 +1,9 @@
 # Production sur le VPS : site public en HTTPS, QuestDB privé, tâches planifiées.
 #
-#   docker compose -f docker-compose.prod.yml up -d --build      -> démarre / met à jour
+# L'image de l'application est construite par la CI et publiée sur ghcr.io
+# (.github/workflows/ci.yml) ; scripts/deploy.sh la télécharge et redémarre les services.
+# IMAGE_TAG (dans .env, écrit par deploy.sh) = commit déployé. Secours, sans la CI :
+#   docker compose -f docker-compose.prod.yml up -d --build      -> construit sur le VPS
 #   docker compose -f docker-compose.prod.yml run --rm jobs energy daily   -> une tâche
 #
 # Seul Caddy est exposé (ports 80 et 443). QuestDB et le site ne sont joignables que sur le
@@ -14,6 +17,13 @@ x-logging: &logging
   options:
     max-size: "10m"
     max-file: "3"
+
+# Plafonds de mémoire par service : une fuite dans l'un ne peut pas affamer les autres (le noyau
+# tue le service fautif, qui redémarre, au lieu de choisir au hasard sur la machine). Valeurs
+# fixées d'après « docker stats » en régime normal, avec une bonne marge.
+# Image de l'application, commune à web, stream et jobs.
+x-app-image: &app-image
+  image: ${IMAGE:-ghcr.io/faboussard/energy-briefing}:${IMAGE_TAG:-latest}
 
 x-app-env: &app-env
   QDB_HOST: questdb
@@ -59,13 +69,14 @@ services:
       retries: 3
       start_period: 30s
     restart: unless-stopped
+    mem_limit: 4g # 1,2 Go en régime normal (flux bitcoin continu) ; la JVM s'y adapte
     logging: *logging
 
   web:
+    <<: *app-image
     build: .
-    image: marche-data:latest
     command:
-      ["uv", "run", "--no-sync", "energy", "web", "--host", "0.0.0.0", "--port", "8000",
+      ["energy", "web", "--host", "0.0.0.0", "--port", "8000",
        "--behind-proxy"]
     environment:
       <<: *app-env
@@ -78,6 +89,7 @@ services:
       CHAT_TIMEOUT_S: ${CHAT_TIMEOUT_S:-120}
       API_DOCS: "false" # pas de /docs ni /openapi.json en production
       API_CACHE_TTL_S: ${API_CACHE_TTL_S:-60}
+    mem_limit: 768m # 220 Mo, plus le serveur MCP lancé par l'assistant
     depends_on:
       questdb:
         condition: service_healthy
@@ -105,6 +117,7 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data # certificats : à garder, sinon Let's Encrypt limite les réémissions
       - caddy-config:/config
+    mem_limit: 128m # 15 Mo
     depends_on:
       web:
         condition: service_healthy
@@ -112,11 +125,11 @@ services:
     logging: *logging
 
   stream:
+    <<: *app-image
     # Flux temps réel du bitcoin : WebSocket de Kraken, Coinbase et Bitstamp -> QuestDB, en
     # continu (des dizaines de lignes par seconde). Écrit dans la base : compte administrateur.
     # Connexions sortantes seulement (aucun port ouvert). Redémarre seul s'il s'arrête.
-    image: marche-data:latest
-    command: ["uv", "run", "--no-sync", "energy", "stream"]
+    command: ["energy", "stream"]
     environment:
       <<: *app-env
       QDB_ADMIN_USER: ${QDB_ADMIN_USER:-admin}
@@ -126,13 +139,14 @@ services:
         condition: service_healthy
     stop_grace_period: 15s # dernier lot écrit avant l'arrêt
     restart: unless-stopped
+    mem_limit: 256m # 75 Mo
     logging: *logging
 
   jobs:
     # Tâches ponctuelles lancées par la crontab du VPS (scripts/job.sh) : ingestion, point du
     # jour, sauvegarde. Même image que le site, mais avec le compte administrateur de QuestDB.
     profiles: [jobs]
-    image: marche-data:latest
+    <<: *app-image
     environment:
       <<: *app-env
       QDB_ADMIN_USER: ${QDB_ADMIN_USER:-admin}
@@ -143,6 +157,7 @@ services:
       LLM_REASONING_BRIEF: ${LLM_REASONING_BRIEF:-}
     volumes:
       - ./backups:/app/backups
+    mem_limit: 1g # ingestion, historique complet, point du jour
     depends_on:
       questdb:
         condition: service_healthy

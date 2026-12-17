@@ -281,7 +281,8 @@ arrive si l'ingestion ou le point du jour de 7 h échoue, ou si le disque dépas
 | Journaux du site | `docker compose -f docker-compose.prod.yml logs -f web` |
 | Journaux des tâches | `tail -f logs/daily.log` |
 | Flux bitcoin en direct | `$C logs -f stream` : une ligne par minute (messages reçus par plateforme, lignes écrites, perdues) |
-| Mise à jour du code | `git pull` (ou `rsync` § 4), puis `docker compose -f docker-compose.prod.yml up -d --build` |
+| Mise à jour du code | automatique : `git push` sur `main` → CI/CD (§ 12). Secours sans la CI : `git pull`, puis `docker compose -f docker-compose.prod.yml up -d --build` |
+| Revenir à une version | `scripts/deploy.sh deploy <commit>` (image déjà sur le VPS ou publique) |
 | Couper l'assistant | `CHAT_ENABLED=false` dans `.env`, puis `up -d` |
 | Flux RSS refusé (403 dans le journal `news`) | ajouter son nom (celui de `sources/news.py`) à `NEWS_SKIP_FEEDS` dans `.env`, séparé par des virgules, puis `up -d` |
 | Console QuestDB | depuis le PC : `ssh -L 9001:127.0.0.1:9000 deploy@marche-data.fr`, puis http://127.0.0.1:9001 (identifiant `admin`, mot de passe `QDB_ADMIN_PASSWORD`) |
@@ -313,6 +314,32 @@ republication des cours d'ETF ou de l'or. Yahoo Finance (utilisé ici) l'interdi
 conditions, comme pour le TTF. Le site les affiche seulement avec `PUBLISH_ETF=true` dans `.env`
 (défaut : `false`, les pages ETF et Or disparaissent ; décision de publier prise le 15/12/2026). Pour couper en cas de demande de retrait : `PUBLISH_ETF=false`, puis
 `docker compose -f docker-compose.prod.yml up -d`.
+
+## 12. Intégration et déploiement continus (GitHub Actions)
+
+`.github/workflows/ci.yml`, à chaque push et pull request :
+
+1. **Lint et tests** : ruff, puis pytest, tests d'intégration compris (QuestDB jetable dans le
+   runner GitHub).
+2. **Image** : construction en deux étapes (cache des couches dans GitHub Actions), scan Trivy
+   (échec sur une faille critique corrigeable), puis, sur `main` seulement, publication sur
+   `ghcr.io/faboussard/energy-briefing:<commit>` et `:latest`, avec SBOM et attestation de
+   provenance.
+3. **Déploiement** (sur `main`) : SSH vers le VPS avec une clé qui ne peut lancer que
+   `scripts/deploy.sh` ; le script avance le code au commit, télécharge l'image, redémarre ce
+   qui change, attend le healthcheck et revient à l'image précédente en cas d'échec. Puis
+   vérification de `/` et `/api/config` depuis Internet.
+
+Le VPS ne construit plus d'image : il ne fait que télécharger. Le dépôt du VPS reste en lecture
+seule (clé de déploiement GitHub sans écriture) : on pousse depuis le PC.
+
+Mise en place (une fois) :
+
+| Où | Quoi |
+| --- | --- |
+| VPS | `ssh-keygen -t ed25519 -N "" -C ci-deploy -f ~/.ssh/ci_deploy`, puis ajouter à `~/.ssh/authorized_keys` : `command="/home/ubuntu/energy-briefing/scripts/deploy.sh",restrict <contenu de ci_deploy.pub>` |
+| GitHub, Settings → Environments → `production` | secrets `VPS_SSH_KEY` (contenu de `~/.ssh/ci_deploy`, puis supprimer ce fichier du VPS), `VPS_HOST`, `VPS_USER` (`ubuntu`), `VPS_KNOWN_HOSTS` (`ssh-keyscan -t ed25519 <hôte>`) ; variable `SITE_URL` (`https://<domaine>`). Option : « Required reviewers » pour valider chaque mise en ligne |
+| `.env` du VPS | `IMAGE_TAG` est écrit par `deploy.sh` : ne pas le modifier à la main |
 
 ## Ce que voit le public
 

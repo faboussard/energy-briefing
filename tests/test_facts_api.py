@@ -282,8 +282,9 @@ def test_api_top_stories_counts_distinct_media(client):
     assert compact["media_count"] == 2 and "articles" not in compact
     # Rubrique Actualités : le même sujet, rangé dans son thème, avec ses médias.
     groups = client.get("/api/news/themes?days=3").json()
-    assert [g["key"] for g in groups] == ["nucleaire", "petrole-gaz"]
-    assert groups[0]["stories"][0]["media_count"] == 2
+    # Rubrique Énergie : les deux plus grands sujets (EPR2 repris par 2 médias, puis le GNL).
+    assert [g["key"] for g in groups] == ["energie"]
+    assert [s["media_count"] for s in groups[0]["stories"]] == [2, 1]
 
 
 def write_gas_months(prices: dict[tuple[int, int], float]):

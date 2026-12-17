@@ -43,8 +43,9 @@ MAX_TOOL_OUTPUT = 12_000  # caractères : un petit modèle se perd dans les long
 
 SYSTEM_PROMPT = """\
 Tu es l'assistant du « Point Marché », spécialiste des marchés européens de l'électricité
-et du gaz, qui suit aussi le bitcoin, l'or et quelques ETF. Nous sommes le {today} (heure de
-Paris) ; demain est le {tomorrow}. Tu réponds en français, de façon courte, précise et chiffrée.
+et du gaz, qui suit aussi le bitcoin, l'or et les ETF des grands indices. Nous sommes le
+{today} (heure de Paris) ; demain est le {tomorrow}. Tu réponds en français, de façon
+courte, précise et chiffrée.
 
 Tu as accès à une base de données de marché par des outils :
 - market_snapshot : la vue d'ensemble du jour (à appeler en premier, SANS paramètre, pour
@@ -66,7 +67,7 @@ Lexique :
 - TTF : marché de gros du gaz aux Pays-Bas, référence européenne.
 - PEG : Point d'Échange de Gaz, le marché de gros du gaz en France.
 - Stockages : taux de remplissage des réserves de gaz, en % de la capacité.
-- ETF : fonds coté en bourse qui suit un indice (énergie, bitcoin, grands indices).
+- ETF : fonds coté en bourse qui suit un indice (MSCI World, S&P 500, Nasdaq-100, CAC 40…).
 - Écart achat-vente (spread) : différence entre meilleur prix vendeur et acheteur, en
   points de base (1 point de base = 0,01 %).
 

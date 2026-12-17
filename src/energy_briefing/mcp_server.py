@@ -189,10 +189,11 @@ def bitcoin_market(days: int = 30) -> dict:
 
 @mcp.tool()
 def etf_prices() -> dict:
-    """ETF suivis (énergie, bitcoin, grands indices) : dernière clôture dans sa devise et
-    variations déjà calculées (dernière séance, 1 mois, depuis le 1er janvier, 1 an), plus la
-    plus haute (highest_1d) et la plus basse (lowest_1d) variation de la séance ; un jour où
-    tout monte, la plus basse reste une hausse. Cours indicatifs (Yahoo Finance).
+    """ETF suivis (grands indices : MSCI World, S&P 500, Nasdaq-100, émergents, STOXX 600,
+    CAC 40, DAX) : dernière clôture dans sa devise et variations déjà calculées (dernière
+    séance, 1 mois, depuis le 1er janvier, 1 an), plus la plus haute (highest_1d) et la plus
+    basse (lowest_1d) variation de la séance ; un jour où tout monte, la plus basse reste une
+    hausse. Cours indicatifs (Yahoo Finance).
     """
     if not settings.publish_etf:
         raise ToolError("Les cours des ETF ne sont pas publiés sur ce site.")
