@@ -6,12 +6,13 @@ de l'API publique de la Commission européenne (Agri-food Data Portal, CC BY 4.0
 attribution). Ce ne sont pas les cours des contrats à terme Euronext. Une ingestion quotidienne
 charge environ un an d'historique ; `energy backfill` peut remonter plus loin.
 
-Un site qui résume chaque matin les marchés (électricité et gaz en Europe, bitcoin, or, ETF), et un
+Un site qui résume chaque matin les marchés (électricité et gaz en Europe, céréales en France,
+bitcoin, or, ETF), et un
 assistant qui répond aux questions en interrogeant les données en direct. Le texte est rédigé
 par un **modèle de langage open source** ; tous les chiffres sont calculés en SQL.
 
 - **Données** : prix day-ahead de l'électricité (France, Allemagne) depuis 2015, remplissage des stockages de gaz (France, Allemagne, UE) depuis 2015, actualités
-  françaises et internationales (énergie, bitcoin, or, bourse et ETF), **bitcoin en temps réel** (chaque transaction de
+  françaises et internationales (énergie, agriculture, bitcoin, or, bourse et ETF), **bitcoin en temps réel** (chaque transaction de
   Kraken, Coinbase et Bitstamp, plusieurs millions de lignes par jour), le cours de l'or et
   les ETF des grands indices (MSCI World, S&P 500…).
 - **Temps réel** : flux WebSocket -> QuestDB (ILP) -> vues matérialisées d'une minute ->
@@ -22,7 +23,7 @@ par un **modèle de langage open source** ; tous les chiffres sont calculés en 
   ou Mistral Small hébergé en France par OVHcloud AI Endpoints).
 - **Site** : point du jour, chiffres clés, graphiques interactifs (dont la comparaison avec
   l'année précédente), actualités classées par thème et chat intégré. Rubriques : Aujourd'hui,
-  Énergie, Bitcoin, Or, ETF, Actualités.
+  Énergie, Agriculture, Bitcoin, Or, ETF, Actualités.
 
 ## Architecture
 
@@ -38,7 +39,8 @@ flowchart LR
         AG[GIE AGSI+<br/>stockages gaz]
         IN[Insee<br/>TTF mensuel]
         YH[Yahoo<br/>TTF indicatif, local]
-        RSS[18 flux RSS<br/>FR + international]
+        RSS[Flux RSS<br/>FR + international]
+        CER[Commission européenne<br/>céréales hebdomadaires]
         CG[CoinGecko<br/>bitcoin quotidien]
         ETF[Yahoo<br/>ETF et or, si PUBLISH_ETF]
     end
@@ -110,10 +112,11 @@ Le serveur MCP se branche aussi sur Claude Code :
 | `src/energy_briefing/sources/yahoo_ttf.py` | Clôtures TTF via Yahoo Finance (indicatif, non officiel). |
 | `src/energy_briefing/sources/insee.py` | TTF, moyenne mensuelle depuis avril 2015 (Insee, série 010767333, Licence Ouverte 2.0) : le prix du gaz publié sur le site. |
 | `src/energy_briefing/sources/coingecko.py` | Cours quotidien du bitcoin en euros et en dollars (un an, sans clé ; mention « Data provided by CoinGecko »). |
+| `src/energy_briefing/sources/eu_cereals.py` | Prix physiques hebdomadaires du blé, du maïs et de l'orge en France (Commission européenne). |
 | `src/energy_briefing/sources/yahoo_etf.py` | Clôtures des 8 ETF de grands indices (MSCI World, S&P 500, Nasdaq-100, émergents, STOXX 600, CAC 40, DAX) et de l'or (`GC=F`), seulement si `PUBLISH_ETF=true`. |
 | `src/energy_briefing/stream.py` | Flux temps réel : une connexion WebSocket par plateforme (reconnexion automatique), lignes normalisées, écriture ILP par lots d'une seconde, tampon en mémoire si la base ne répond plus. |
 | `src/energy_briefing/archive.py` | Conversion des journées closes du flux au format Parquet ; statistiques de stockage. |
-| `src/energy_briefing/sources/news.py` | 18 flux RSS gratuits : médias spécialisés, et grands médias généralistes filtrés sur l'énergie. Titre, chapô, lien, langue. |
+| `src/energy_briefing/sources/news.py` | Flux RSS gratuits, dont Terre-net pour l'agriculture : titre, chapô, lien, langue. |
 | `src/energy_briefing/stories.py` | « À la une » : regroupe les titres qui parlent du même événement (similarité cosinus TF-IDF), classés par nombre de médias. Rubriques de la page Actualités (nucléaire, renouvelables, pétrole et gaz…) par mots-clés, trois sujets par rubrique. Filtre énergie des flux généralistes. |
 | `src/energy_briefing/migrations.py` | Liste ordonnée des évolutions du schéma (tables, colonnes). |
 | `src/energy_briefing/ratelimit.py` | Limites de l'assistant public : questions par heure et par visiteur, quota journalier, une question à la fois. |
@@ -144,6 +147,7 @@ Le serveur MCP se branche aussi sur Claude Code :
 | Prix day-ahead (alternative) | [ENTSO-E Transparency Platform](https://transparency.entsoe.eu) | 2015 → | idem | données publiques (règlement UE 543/2013), prioritaire si `ENTSOE_TOKEN` est défini |
 | Stockages de gaz | [GIE AGSI+](https://agsi.gie.eu) | 2011 → (chargé depuis 2015) | journalière | gratuit avec clé, citer la source |
 | Gaz TTF, moyenne mensuelle | [Insee](https://www.insee.fr/fr/statistiques/serie/010767333), série 010767333 (ICE Futures Europe, contrat du mois suivant) | 04/2015 → | mensuelle, publiée vers la fin du mois suivant | Licence Ouverte 2.0 : republication autorisée avec « Source : Insee » et la date de mise à jour |
+| Blé, maïs et orge en France | [Commission européenne](https://agridata.ec.europa.eu/extensions/Dataportal/cereals.html), prix physiques à Rouen et Bordeaux | environ un an chargé au quotidien | hebdomadaire, avec semaines parfois absentes | CC BY 4.0 avec attribution ; prix par marché, sans interpolation |
 | Gaz TTF | Yahoo Finance (`TTF=F`, contrat coté au NYMEX) | 10/2017 → | clôture quotidienne | **non officiel, redistribution interdite** : collecté pour l'usage local, jamais publié (`PUBLISH_TTF=false` par défaut) |
 | Bitcoin, transactions | API WebSocket publiques de [Kraken](https://docs.kraken.com), [Coinbase Exchange](https://docs.cdp.coinbase.com/exchange) et [Bitstamp](https://www.bitstamp.net/websocket/v2/) | depuis le lancement du flux (transactions : 30 jours, carnet : 7 jours ; bougies d'une minute : sans limite) | chaque transaction, chaque changement du meilleur prix (Kraken) | données de marché publiques, sans clé ; le site n'affiche que des agrégats |
 | Bitcoin, cours quotidien | [CoinGecko](https://www.coingecko.com) | 365 jours (limite de l'API sans clé) | quotidienne (0 h UTC) | gratuit, mention « Data provided by CoinGecko » avec lien obligatoire |

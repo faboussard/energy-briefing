@@ -30,8 +30,8 @@ Règles :
 - Les prix d'électricité sont les prix day-ahead (fixés la veille pour le lendemain) : écris
   « prix day-ahead » ou « prix spot », jamais « jour-avant ».
   Si les prix de demain sont fournis, commente-les : c'est l'information la plus fraîche.
-- news regroupe l'actualité par rubrique (énergie, bitcoin, or, bourse et ETF) : les deux
-  sujets principaux de chacune, du plus au moins repris (media_count = nombre de médias).
+- news regroupe l'actualité par rubrique (énergie, agriculture, bitcoin, or, bourse et ETF) :
+  les deux sujets principaux de chacune, du plus au moins repris (media_count = nombre de médias).
   Une section peut citer un sujet de sa rubrique avec un lien Markdown [titre](lien). Tu ne
   relies une actualité à un mouvement de prix QUE si l'article parle du même produit et du
   même sens (hausse ou baisse) : présente-le comme une explication possible (« ce repli peut
@@ -103,6 +103,15 @@ GOLD_RULE = """\
   sans changer le sens. Tu peux citer le plus haut sur un an (high_1y_usd_oz, à la date
   high_1y_day). Cours indicatif (Yahoo Finance) : précise-le une fois.
 """
+AGRICULTURE_RULE = """\
+- Section Agriculture, deux à quatre phrases : agriculture.products donne les derniers prix
+  physiques hebdomadaires français du blé meunier à Rouen, du maïs fourrager à Bordeaux et
+  de l'orge fourragère à Rouen, en €/tonne. Pour chaque prix cité, indique la semaine (week)
+  et le marché ; ne le présente jamais comme un cours du jour ni comme un contrat à terme.
+  age_days mesure l'ancienneté du relevé. Si change_since_previous est fourni, c'est la
+  variation depuis le précédent relevé à la date previous_week, pas forcément en sept jours.
+  Ne déduis aucun prix pour les semaines absentes. Source : Commission européenne.
+"""
 
 
 def phrase_changes(block):
@@ -122,10 +131,14 @@ def phrase_changes(block):
 
 
 def system_prompt(
-    gas_monthly: bool = True, bitcoin: bool = False, etf: bool = False, gold: bool = False
+    gas_monthly: bool = True,
+    bitcoin: bool = False,
+    etf: bool = False,
+    gold: bool = False,
+    agriculture: bool = False,
 ) -> str:
     """gas_monthly : la moyenne mensuelle du TTF (Insee) figure-t-elle dans les données ?
-    bitcoin, etf, gold : ces blocs sont-ils fournis ? Chacun ajoute sa section et sa règle."""
+    bitcoin, etf, gold, agriculture : ces blocs sont-ils fournis ?"""
     scope, rules = ["les stockages de gaz (gas_storage, en % de remplissage et en TWh)"], []
     if settings.publish_ttf:
         scope.append("le prix TTF s'il est fourni")
@@ -136,6 +149,7 @@ def system_prompt(
     extra = [
         name
         for name, present in (
+            ("les céréales", agriculture),
             ("le bitcoin", bitcoin),
             ("l'or", gold),
             ("les ETF des grands indices", etf),
@@ -144,13 +158,15 @@ def system_prompt(
     ]
     return SYSTEM_PROMPT.format(
         scope=f", mais aussi {_join(extra)}" if extra else "",
-        words="300 à 500" if extra else "250 à 400",
-        sections=("### Bitcoin\n" if bitcoin else "")
+        words="350 à 600" if agriculture else ("300 à 500" if extra else "250 à 400"),
+        sections=("### Agriculture\n" if agriculture else "")
+        + ("### Bitcoin\n" if bitcoin else "")
         + ("### Or\n" if gold else "")
         + ("### ETF\n" if etf else ""),
         gas_scope=", ".join(scope),
         gas_rule="\n".join(rules) or GAS_RULE_NO_TTF,
-        extra_rules=(BITCOIN_RULE if bitcoin else "")
+        extra_rules=(AGRICULTURE_RULE if agriculture else "")
+        + (BITCOIN_RULE if bitcoin else "")
         + (GOLD_RULE if gold else "")
         + (ETF_RULE if etf else ""),
     )
@@ -184,11 +200,11 @@ def build_prompt(snapshot: dict) -> str:
     # stockages étaient fournis : on la retire, et on nomme les stockages sans ambiguïté.
     if not snapshot.get("gas"):
         snapshot.pop("gas", None)
-    for key in ("gas_monthly", "bitcoin", "etf", "gold", "highlights", "news"):
+    for key in ("gas_monthly", "bitcoin", "etf", "gold", "agriculture", "highlights", "news"):
         # Bloc vide : retiré, pas « absent ».
         if not snapshot.get(key):
             snapshot.pop(key, None)
-    for key in ("bitcoin", "etf", "gold"):  # sens des variations écrit en toutes lettres
+    for key in ("bitcoin", "etf", "gold", "agriculture"):
         if key in snapshot:
             snapshot[key] = phrase_changes(snapshot[key])
     if "bitcoin" in snapshot:
@@ -227,8 +243,8 @@ def apply_headline(content: str, title: str | None) -> str:
 
 
 def news_by_rubric() -> list[dict]:
-    """Les deux sujets principaux de chaque rubrique (énergie, bitcoin, or, bourse et ETF), tels
-    que la page Actualités les affiche : nom de la rubrique, titres, liens, nombre de médias."""
+    """Les deux sujets principaux de chaque rubrique, tels que la page Actualités les affiche :
+    nom de la rubrique, titres, liens et nombre de médias."""
     return [
         {
             "rubric": group["name"],
@@ -262,6 +278,19 @@ def news_section(news: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def ensure_agriculture(content: str, data: dict) -> str:
+    """Ajoute les derniers relevés datés si le petit modèle omet la section demandée."""
+    if not data or re.search(r"^### Agriculture\s*$", content, re.MULTILINE):
+        return content
+    lines = ["### Agriculture", ""]
+    for product in data["products"]:
+        week = date.fromisoformat(product["week"]).strftime("%d/%m/%Y")
+        price = f"{product['price_eur_t']:.2f}".replace(".", ",")
+        lines.append(f"- {product['name']} : {price} €/tonne, semaine du {week}.")
+    lines.append("Source : Commission européenne, prix physiques hebdomadaires.")
+    return f"{content.rstrip()}\n\n" + "\n".join(lines) + "\n"
+
+
 def generate(day: date | None = None, dry_run: bool = False) -> dict:
     snapshot = facts.snapshot(day)
     # Pour le point du jour seulement (calculs plus lourds que ceux du site) : les mouvements
@@ -280,12 +309,14 @@ def generate(day: date | None = None, dry_run: bool = False) -> dict:
         bitcoin=bool(snapshot.get("bitcoin")),
         etf=bool(snapshot.get("etf")),
         gold=bool(snapshot.get("gold")),
+        agriculture=bool(snapshot.get("agriculture")),
     )
     content, model = llm.generate(system, prompt)
     if settings.brief_proofread:
         content, status = proofread(content)
         print(f"relecture : {status}", file=sys.stderr)
     content = apply_headline(content, title)
+    content = ensure_agriculture(content, snapshot.get("agriculture", {}))
     if section := news_section(snapshot["news"]):
         content = f"{content.rstrip()}\n\n{section}\n"
     d = date.fromisoformat(snapshot["date"])

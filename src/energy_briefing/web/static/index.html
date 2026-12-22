@@ -519,10 +519,11 @@
     <header class="view-head card">
       <span class="kicker">Agriculture</span>
       <h1>Blé, maïs et orge</h1>
-      <p>Prix physiques hebdomadaires en France, en euros par tonne. Chaque série correspond à un marché précis ; ce ne sont pas des cours de contrats à terme.</p>
+      <p>Prix physiques hebdomadaires en France sur les douze derniers mois, en euros par tonne. Chaque série correspond à un marché précis ; ce ne sont pas des cours de contrats à terme. Certaines semaines n'ont pas de prix publié.</p>
     </header>
     <section class="tiles" id="agri-tiles" aria-label="Derniers prix des céréales"></section>
     <div class="stack"><figure class="chart card wide" id="chart-agriculture"></figure></div>
+    <p class="note" id="agri-coverage">Chargement de la couverture des séries…</p>
     <p class="credit">Source : <a href="https://agridata.ec.europa.eu/extensions/Dataportal/cereals.html" target="_blank" rel="noopener">Commission européenne, Agri-food Data Portal</a>, données réutilisées sous CC BY 4.0. Semaines et prix conservés tels que publiés ; présentation et graphique adaptés par Point Marché.</p>
   </div>
 
@@ -566,7 +567,7 @@
     <header class="view-head card">
       <span class="kicker">Actualités</span>
       <h1>L'essentiel de l'actualité, par thème</h1>
-      <p>Énergie, bitcoin, or, bourse et ETF : pour chaque rubrique, les deux plus grands sujets des trois derniers jours. Un sujet repris par plusieurs médias passe devant. Les liens mènent aux articles d'origine.</p>
+      <p>Énergie, agriculture, bitcoin, or, bourse et ETF : pour chaque rubrique, les deux plus grands sujets des trois derniers jours. Un sujet repris par plusieurs médias passe devant. Les liens mènent aux articles d'origine.</p>
     </header>
     <div class="news-layout">
       <div id="themes"></div>
@@ -1497,6 +1498,10 @@ async function main() {
     }),
     section("chart-agriculture", async () => {
       const data = await agriculture;
+      const coverage = [["wheat", "blé"], ["maize", "maïs"], ["barley", "orge"]]
+        .map(([code, name]) => `${name} : ${data.series[code].observations} relevés`);
+      document.getElementById("agri-coverage").textContent =
+        `Couverture sur douze mois — ${coverage.join(" · ")}. Une semaine sans relevé reste vide ; les prix ne sont pas interpolés.`;
       draw("chart-agriculture", {
         title: "Prix hebdomadaires des céréales en France",
         subtitle: "Blé meunier et orge : Rouen · Maïs : Bordeaux · prix rendu port, €/tonne",

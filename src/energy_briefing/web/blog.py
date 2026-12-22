@@ -33,8 +33,8 @@ CATEGORIES = [
 CATEGORY_NAMES = {key: name for key, name, _ in CATEGORIES}
 SITE_NAME = "Point Marché"
 SITE_DESCRIPTION = (
-    "Le point quotidien des marchés : électricité et gaz en Europe, bitcoin en direct, or et "
-    "ETF, avec un assistant qui interroge les données. Un projet de Fanny Boussard."
+    "Le point quotidien des marchés : énergie en Europe, céréales en France, bitcoin en direct, "
+    "or et ETF, avec un assistant qui interroge les données. Un projet de Fanny Boussard."
 )
 # Articles écrits par l'équipe du site : le Markdown est de confiance, mais on garde le
 # préréglage sûr (HTML brut désactivé), comme pour le point du jour.

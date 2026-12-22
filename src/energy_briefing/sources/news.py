@@ -48,6 +48,8 @@ FEEDS = [
     Feed("OilPrice.com", "en", "https://oilprice.com/rss/main", True, False),  # noqa: E501 - mêle marchés et énergie
     Feed("World Nuclear News", "en", "https://www.world-nuclear-news.org/rss", False, True),
     Feed("The Guardian – Energy", "en", "https://www.theguardian.com/environment/energy/rss", False, True),  # noqa: E501
+    # Agriculture : flux généraliste filtré sur les sujets agricoles du site.
+    Feed("Terre-net", "fr", "https://www.terre-net.fr/rss/", True, True),
     # Bitcoin et cryptos : médias spécialisés
     Feed("Journal du Coin", "fr", "https://journalducoin.com/feed/", False, True),
     Feed("Cryptoast", "fr", "https://cryptoast.fr/feed/", False, True),

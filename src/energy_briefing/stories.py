@@ -179,6 +179,14 @@ THEMES: list[tuple[str, str, tuple[str, ...], set[str], tuple[str, ...]]] = [
          "dow", "cac", "euronext", "equities", "sp500"},
         (r"\bs&p\b", r"\bwall street\b", r"\bstock markets?\b", r"\bmarches? actions\b"),
     ),
+    (
+        "agriculture", "Agriculture",
+        ("agricult", "agricol", "cereal", "recolt", "moisson", "wheat", "barley",
+         "maize", "harvest", "oilseed", "rapeseed", "colza", "soybean", "semenc"),
+        {"ble", "orge", "grains", "grain", "corn", "crop", "crops", "soja", "usda",
+         "franceagrimer"},
+        (r"\bprix du ble\b",),
+    ),
 ]  # fmt: skip
 THEME_NAMES = {key: name for key, name, *_ in THEMES}
 
@@ -189,7 +197,9 @@ def _hits(text: str) -> list[tuple[int, str]]:
     return [
         (
             sum(w in whole or w.startswith(prefixes) for w in tokens)
-            + sum(len(re.findall(p, folded)) for p in phrases),
+            + sum(len(re.findall(p, folded)) for p in phrases)
+            # Après suppression des accents, « maïs » devient la conjonction « mais ».
+            + (len(re.findall(r"\bmaïs\b", text.lower())) if key == "agriculture" else 0),
             key,
         )
         for key, _, prefixes, whole, phrases in THEMES
@@ -199,7 +209,7 @@ def _hits(text: str) -> list[tuple[int, str]]:
 def theme(text: str) -> str | None:
     """Clé de la rubrique d'un texte (titres, chapô), ou None s'il n'en cite aucune."""
     # À égalité : la rubrique la plus précise (tout sauf l'énergie), puis l'ordre de la liste.
-    count, key = max(_hits(text), key=lambda c: (c[0], c[1] != "energie"))
+    count, key = max(_hits(text), key=lambda c: (c[0], c[1] == "agriculture", c[1] != "energie"))
     return key if count else None
 
 

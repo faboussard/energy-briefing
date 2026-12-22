@@ -64,6 +64,9 @@ def test_is_topical_for_general_media_feeds():
     assert is_topical("Le prix du gazole baisse")
     assert is_topical("La Bourse de Paris termine en hausse")
     assert is_topical("Le bitcoin repasse les 100 000 dollars")
+    assert is_topical("Le prix du blé progresse à Rouen")
+    assert is_topical("Le maïs progresse en France")
+    assert not is_topical("Le marché hésite, mais reste ouvert")
     assert not is_topical("Gazette des sports")  # « gaz » doit être un mot entier
     assert not is_topical("Or, le gouvernement hésite")  # « or » conjonction
     assert not is_topical("Le Ballon d'or attribué ce soir")
@@ -93,9 +96,19 @@ def test_theme_of_a_title():
     assert theme("Gold hits record high as dollar slips") == "or"
     assert theme("Wall Street : le S&P 500 termine en hausse") == "bourse"
     assert theme("Le CAC 40 recule à la clôture") == "bourse"
+    assert theme("Le blé Euronext reprend son souffle") == "agriculture"
+    assert theme("Le maïs repart à la hausse") == "agriculture"
     # Le minage consomme de l'électricité, mais le sujet est le bitcoin.
     assert theme("Le minage de bitcoin consomme autant d'électricité que la Suisse") == "bitcoin"
     assert theme("Le Conseil européen se réunit") is None
+
+
+def test_agriculture_news_has_its_own_rubric():
+    groups = by_theme(
+        [dict(article("Terre-net", "Les céréales repartent à la hausse à Chicago"), summary="")],
+        specialized=("Terre-net",),
+    )
+    assert [(group["key"], group["name"]) for group in groups] == [("agriculture", "Agriculture")]
 
 
 def test_by_theme_keeps_the_biggest_stories_of_each_theme():

@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime, timedelta
 from conftest import write
 from fastapi.testclient import TestClient
 
-from energy_briefing import facts
+from energy_briefing import briefing, facts
 from energy_briefing.sources import eu_cereals
 from energy_briefing.web.app import app
 
@@ -32,9 +32,18 @@ def test_parse_cereal_prices_keeps_only_selected_french_markets():
 
 def test_cereal_price_reaches_public_api(qdb):
     week = facts.paris_today() - timedelta(days=14)
+    previous = week - timedelta(days=7)
     write(
         "cereal_prices",
         [
+            {
+                "ts": datetime(previous.year, previous.month, previous.day, tzinfo=UTC),
+                "product": "wheat",
+                "market": "Rouen",
+                "price_eur_t": 200.0,
+                "updated": datetime(previous.year, previous.month, previous.day, tzinfo=UTC),
+                "source": eu_cereals.SOURCE,
+            },
             {
                 "ts": datetime(week.year, week.month, week.day, tzinfo=UTC),
                 "product": "wheat",
@@ -42,7 +51,7 @@ def test_cereal_price_reaches_public_api(qdb):
                 "price_eur_t": 239.65,
                 "updated": datetime(week.year, week.month, week.day, tzinfo=UTC),
                 "source": eu_cereals.SOURCE,
-            }
+            },
         ],
         ("product", "market", "source"),
     )
@@ -50,4 +59,29 @@ def test_cereal_price_reaches_public_api(qdb):
     assert response.status_code == 200
     wheat = response.json()["series"]["wheat"]
     assert wheat["latest"]["price_eur_t"] == 239.65
-    assert wheat["points"] == [[week.isoformat(), 239.65]]
+    assert wheat["points"] == [[previous.isoformat(), 200.0], [week.isoformat(), 239.65]]
+    assert wheat["observations"] == 2
+    compact = facts.cereal_brief_facts()
+    assert compact["products"][0]["previous_week"] == previous.isoformat()
+    assert compact["products"][0]["change_since_previous_pct"] == 19.8
+    prompt = briefing.build_prompt(
+        {"date": week.isoformat(), "storage": [], "agriculture": compact}
+    )
+    assert "hausse de 19,8 %" in prompt
+
+
+def test_qwen_prompt_includes_dated_agriculture_section():
+    prompt = briefing.system_prompt(agriculture=True)
+    assert "### Agriculture" in prompt
+    assert "physiques hebdomadaires" in prompt
+    assert "pas forcément en sept jours" in prompt
+    assert "### Agriculture" not in briefing.system_prompt()
+
+
+def test_missing_agriculture_section_is_added_from_dated_facts():
+    facts_block = {
+        "products": [{"name": "Blé meunier · Rouen", "week": "2026-12-07", "price_eur_t": 239.65}]
+    }
+    result = briefing.ensure_agriculture("### Gaz\n\nTexte.", facts_block)
+    assert "Blé meunier · Rouen : 239,65 €/tonne, semaine du 07/12/2026" in result
+    assert briefing.ensure_agriculture(result, facts_block) == result

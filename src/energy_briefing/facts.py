@@ -27,13 +27,15 @@ def paris_today() -> date:
     return datetime.now(PARIS).date()
 
 
-def cereal_facts(days: int = 365) -> dict:
+def cereal_facts(days: int = 365, as_of: date | None = None) -> dict:
     """Trois prix physiques hebdomadaires français, par marché et produit."""
-    first = datetime.combine(paris_today() - timedelta(days=days), datetime.min.time())
+    as_of = as_of or paris_today()
+    first = datetime.combine(as_of - timedelta(days=days), datetime.min.time())
+    end = datetime.combine(as_of + timedelta(days=1), datetime.min.time())
     rows = db.query(
         "SELECT ts, product, market, price_eur_t, updated FROM cereal_prices "
-        "WHERE ts >= %s ORDER BY ts",
-        (first,),
+        "WHERE ts >= %s AND ts < %s ORDER BY ts",
+        (first, end),
     )
     labels = {code: name for code, name in CEREAL_SERIES.values()}
     series = {
@@ -51,6 +53,8 @@ def cereal_facts(days: int = 365) -> dict:
             "price_eur_t": point[1],
             "updated": row["updated"].date().isoformat(),
         }
+    for item in series.values():
+        item["observations"] = len(item["points"])
     return {
         "series": series,
         "unit": "€/tonne",
@@ -58,6 +62,35 @@ def cereal_facts(days: int = 365) -> dict:
         "source": "Commission européenne · Agri-food Data Portal",
         "labels": labels,
     }
+
+
+def cereal_brief_facts(as_of: date | None = None) -> dict:
+    """Faits compacts et datés pour le point du jour ; aucune extrapolation quotidienne."""
+    as_of = as_of or paris_today()
+    series = cereal_facts(days=400, as_of=as_of)["series"]
+    products = []
+    for code, item in series.items():
+        points = item["points"]
+        if not points:
+            continue
+        latest = item["latest"]
+        previous = points[-2] if len(points) > 1 else None
+        products.append(
+            {
+                "product": code,
+                "name": item["name"],
+                "week": latest["week"],
+                "price_eur_t": latest["price_eur_t"],
+                "age_days": (as_of - date.fromisoformat(latest["week"])).days,
+                "previous_week": previous[0] if previous else None,
+                "change_since_previous_pct": _pct(latest["price_eur_t"], previous[1])
+                if previous
+                else None,
+            }
+        )
+    return (
+        {"frequency": "hebdomadaire", "unit": "€/tonne", "products": products} if products else {}
+    )
 
 
 def paris_day(ts: datetime) -> date:
@@ -586,6 +619,7 @@ def snapshot(today: date | None = None) -> dict:
         ],
         "news": recent_news(),
         "bitcoin": _optional(bitcoin_facts, "bitcoin"),
+        "agriculture": _optional(lambda: cereal_brief_facts(today), "agriculture"),
         # ETF : source non redistribuable, seulement si PUBLISH_ETF=true.
         "etf": _optional(etf_facts, "ETF") if settings.publish_etf else {},
         # Or : même source et même réglage que les ETF.
