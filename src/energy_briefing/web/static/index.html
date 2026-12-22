@@ -1509,7 +1509,7 @@ async function main() {
           .map(([code, color]) => ({ name: data.series[code].name, color, points: data.series[code].points })),
         xFormat: (d) => frDate(d, { month: "short", year: "2-digit" }),
         xLong: (d) => `semaine du ${frDate(d, { day: "numeric", month: "long", year: "numeric" })}`,
-        unit: "€/tonne", gapDays: 21,
+        unit: "€/tonne", gapDays: 8,
       });
     }),
     section("chart-btc-intraday", loadBtcIntraday),
