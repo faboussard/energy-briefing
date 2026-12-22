@@ -78,10 +78,26 @@ def test_qwen_prompt_includes_dated_agriculture_section():
     assert "### Agriculture" not in briefing.system_prompt()
 
 
-def test_missing_agriculture_section_is_added_from_dated_facts():
+def test_agriculture_section_and_news_are_replaced_with_verified_facts():
     facts_block = {
-        "products": [{"name": "Blé meunier · Rouen", "week": "2026-12-07", "price_eur_t": 239.65}]
+        "products": [
+            {
+                "name": "Blé meunier · Rouen",
+                "week": "2026-12-07",
+                "price_eur_t": 239.65,
+                "previous_week": "2026-11-30",
+                "change_since_previous_pct": -0.5,
+            }
+        ]
     }
-    result = briefing.ensure_agriculture("### Gaz\n\nTexte.", facts_block)
+    generated = (
+        "- **Agriculture** : prix aujourd'hui.\n\n### Gaz\n\nTexte.\n\n"
+        "### Agriculture\n\nCause inventée.\n\n### Bitcoin\n\nTexte.\n\n"
+        "---\n**Actualités**\nSans lien."
+    )
+    result = briefing.finalize_sections(generated, facts_block)
     assert "Blé meunier · Rouen : 239,65 €/tonne, semaine du 07/12/2026" in result
-    assert briefing.ensure_agriculture(result, facts_block) == result
+    assert "baisse de 0,5 % depuis le relevé du 30/11/2026" in result
+    assert result.index("### Agriculture") < result.index("### Bitcoin")
+    assert "Cause inventée" not in result and "Sans lien" not in result
+    assert "**Agriculture** : Blé meunier · Rouen à 239,65" in result

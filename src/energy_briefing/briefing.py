@@ -36,7 +36,8 @@ Règles :
   relies une actualité à un mouvement de prix QUE si l'article parle du même produit et du
   même sens (hausse ou baisse) : présente-le comme une explication possible (« ce repli peut
   refléter… »). Ne fais pas de liste d'articles : la liste des actualités est ajoutée
-  automatiquement après ton texte. N'écris ni section « Actualités » ni « À surveiller ».
+  automatiquement après ton texte. Termine ton texte après la section ETF : n'écris ni
+  section « Actualités », ni « Sujets les plus repris », ni « À surveiller ».
 - top_stories liste les sujets les plus repris par les médias ces 7 derniers jours, toutes
   rubriques confondues.
 - N'invente aucune cause (demande, météo, nucléaire, éolien, géopolitique…) ni aucune
@@ -278,17 +279,47 @@ def news_section(news: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def ensure_agriculture(content: str, data: dict) -> str:
-    """Ajoute les derniers relevés datés si le petit modèle omet la section demandée."""
-    if not data or re.search(r"^### Agriculture\s*$", content, re.MULTILINE):
+def finalize_sections(content: str, data: dict) -> str:
+    """Garde une seule liste d'actualités et des prix agricoles vérifiables.
+
+    Qwen peut recopier des nouvelles sans lien ou attribuer une cause à un produit différent.
+    La section agricole est donc construite à partir des faits calculés, même si le modèle
+    avait rédigé une section. La liste de liens exacte est ajoutée ensuite par news_section.
+    """
+    content = re.split(
+        r"(?m)^---\s*$|^### Actualités\s*$|^\*\*Actualités\*\*\s*$|^### Sujets les plus repris\s*$",
+        content,
+        maxsplit=1,
+    )[0].rstrip()
+    content = re.sub(r"(?ms)^### Agriculture[ \t]*\n.*?(?=^### [^\n]+|\Z)", "", content).rstrip()
+    if not data:
         return content
     lines = ["### Agriculture", ""]
     for product in data["products"]:
         week = date.fromisoformat(product["week"]).strftime("%d/%m/%Y")
         price = f"{product['price_eur_t']:.2f}".replace(".", ",")
-        lines.append(f"- {product['name']} : {price} €/tonne, semaine du {week}.")
+        change = product.get("change_since_previous_pct")
+        previous = product.get("previous_week")
+        tail = ""
+        if change is not None and previous:
+            previous = date.fromisoformat(previous).strftime("%d/%m/%Y")
+            tail = f", {facts.trend(change)} depuis le relevé du {previous}"
+        lines.append(f"- {product['name']} : {price} €/tonne, semaine du {week}{tail}.")
     lines.append("Source : Commission européenne, prix physiques hebdomadaires.")
-    return f"{content.rstrip()}\n\n" + "\n".join(lines) + "\n"
+    section = "\n".join(lines)
+    match = re.search(r"(?m)^### (Bitcoin|Or|ETF)\b", content)
+    if match:
+        content = (
+            content[: match.start()].rstrip() + "\n\n" + section + "\n\n" + content[match.start() :]
+        )
+    else:
+        content = content.rstrip() + "\n\n" + section
+    first = data["products"][0]
+    week = date.fromisoformat(first["week"]).strftime("%d/%m/%Y")
+    price = f"{first['price_eur_t']:.2f}".replace(".", ",")
+    bullet = f"- **Agriculture** : {first['name']} à {price} €/tonne (semaine du {week})."
+    content = re.sub(r"(?m)^- \*\*Agriculture\*\*.*$", bullet, content)
+    return content.rstrip() + "\n"
 
 
 def generate(day: date | None = None, dry_run: bool = False) -> dict:
@@ -316,7 +347,7 @@ def generate(day: date | None = None, dry_run: bool = False) -> dict:
         content, status = proofread(content)
         print(f"relecture : {status}", file=sys.stderr)
     content = apply_headline(content, title)
-    content = ensure_agriculture(content, snapshot.get("agriculture", {}))
+    content = finalize_sections(content, snapshot.get("agriculture", {}))
     if section := news_section(snapshot["news"]):
         content = f"{content.rstrip()}\n\n{section}\n"
     d = date.fromisoformat(snapshot["date"])

@@ -101,6 +101,7 @@ def test_theme_of_a_title():
     # Le minage consomme de l'électricité, mais le sujet est le bitcoin.
     assert theme("Le minage de bitcoin consomme autant d'électricité que la Suisse") == "bitcoin"
     assert theme("Le Conseil européen se réunit") is None
+    assert theme("La Banque centrale européenne conseille de garder du liquide") is None
 
 
 def test_agriculture_news_has_its_own_rubric():

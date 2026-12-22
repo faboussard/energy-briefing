@@ -155,7 +155,7 @@ THEMES: list[tuple[str, str, tuple[str, ...], set[str], tuple[str, ...]]] = [
         {"gaz", "gas", "epr", "epr2", "smr", "smrs", "asn", "asnr", "orano", "gnl", "lng", "oil",
          "wind", "solar", "coal", "brent", "wti", "baril", "barils", "barrel", "barrels", "opep",
          "opec", "crude", "ttf", "edf", "engie", "totalenergies", "rte", "enedis", "grdf",
-         "power", "grid", "centrale", "centrales", "barrage", "barrages", "diesel", "gazole",
+         "power", "grid", "barrage", "barrages", "diesel", "gazole",
          "kwh", "mwh", "twh", "gw", "mw", "arenh", "blackout", "co2"},
         (),
     ),
