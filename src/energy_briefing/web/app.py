@@ -413,3 +413,9 @@ def gold() -> dict:
     if not settings.publish_etf:
         raise HTTPException(404, "Cours de l'or non publié.")
     return {"facts": facts.gold_facts(), **facts.gold_history(365)}
+
+
+@app.get("/api/agriculture")
+@cached
+def agriculture(days: int = Query(365, ge=90, le=1825)) -> dict:
+    return facts.cereal_facts(days)

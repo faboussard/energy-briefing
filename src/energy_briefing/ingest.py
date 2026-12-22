@@ -25,6 +25,7 @@ from energy_briefing.sources import (
     coingecko,
     energy_charts,
     entsoe,
+    eu_cereals,
     insee,
     news,
     yahoo_etf,
@@ -154,6 +155,14 @@ def _etfs(journal: "Journal", first: date, last: date) -> None:
         journal.step(f"commodity_{symbol}", yahoo_etf.SOURCE, first, last, commodity)
 
 
+def _cereals(journal: "Journal", first: date, last: date) -> None:
+    def prices():
+        rows = eu_cereals.fetch(first, last)
+        return db.write_rows("cereal_prices", rows, symbols=("product", "market", "source"))
+
+    journal.step("cereals_FR", eu_cereals.SOURCE, first, last, prices)
+
+
 def run(days: int = 10, today: date | None = None, log=None) -> Journal:
     """Charge les `days` derniers jours (et les prix de demain s'ils sont publiés)."""
     today = today or paris_today()
@@ -214,6 +223,8 @@ def run(days: int = 10, today: date | None = None, log=None) -> Journal:
 
     _bitcoin_daily(journal, start, today)
     _etfs(journal, start, today)
+    # Une année de courbe dès la première ingestion, même sans backfill explicite.
+    _cereals(journal, today - timedelta(days=400), today)
     # Journées closes du flux bitcoin -> Parquet (lignes écrites = journées converties).
     journal.step("parquet", "questdb", today, today, lambda: archive.to_parquet(today))
     return journal
@@ -290,4 +301,6 @@ def backfill(since: date, today: date | None = None, log=print) -> Journal:
 
     _bitcoin_daily(journal, today - timedelta(days=coingecko.MAX_DAYS), today)
     _etfs(journal, since, today)
+    for first, last in _years(since, today):
+        _cereals(journal, first, last)
     return journal

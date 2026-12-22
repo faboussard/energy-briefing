@@ -45,6 +45,9 @@ points de base spread_bps), crypto_daily (cours quotidien CoinGecko, EUR et USD)
 ETF : etf_prices pour une vue prête ; table etf_prices (clôture quotidienne par symbole).
 Or : champ gold de market_snapshot (cours en dollars par once troy, variations, plus haut et
 plus bas sur un an) ; table commodity_prices (symbol 'GC=F', clôture quotidienne en USD).
+Agriculture : cereal_prices donne les prix physiques hebdomadaires de trois céréales en France
+(blé meunier à Rouen, maïs fourrager à Bordeaux, orge fourragère à Rouen), en €/tonne.
+Ce ne sont pas des contrats à terme. Utilise cereal_market pour une vue prête.
 Les horodatages sont en UTC ; les journées de marché sont celles de Paris."""
 
 mcp = MCPServer("energie-marches", instructions=INSTRUCTIONS)
@@ -200,6 +203,18 @@ def etf_prices() -> dict:
     result = facts.etf_facts()
     if not result:
         raise ToolError("Je ne trouve pas de cours d'ETF dans la base.")
+    return _json(result)
+
+
+@mcp.tool()
+def cereal_market() -> dict:
+    """Derniers prix et historique sur un an du blé, du maïs et de l'orge en France.
+    Prix physiques hebdomadaires en €/tonne, avec le marché et la semaine de chaque valeur.
+    Source : Commission européenne, Agri-food Data Portal. Pas des cours à terme Euronext.
+    """
+    result = facts.cereal_facts()
+    if not any(item["latest"] for item in result["series"].values()):
+        raise ToolError("Je ne trouve pas de prix de céréales dans la base.")
     return _json(result)
 
 

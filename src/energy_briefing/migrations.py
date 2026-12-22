@@ -241,6 +241,23 @@ MIGRATIONS: list[tuple[int, str, list[str | AddColumn]]] = [
             """,
         ],
     ),
+    (
+        6,
+        "prix hebdomadaires des céréales françaises (Commission européenne)",
+        [
+            """
+            CREATE TABLE IF NOT EXISTS cereal_prices (
+                ts TIMESTAMP,
+                product SYMBOL,
+                market SYMBOL,
+                price_eur_t DOUBLE,
+                updated TIMESTAMP,
+                source SYMBOL
+            ) TIMESTAMP(ts) PARTITION BY YEAR WAL
+            DEDUP UPSERT KEYS(ts, product, market)
+            """,
+        ],
+    ),
 ]
 
 # Table sans horodatage désigné, donc sans WAL : une insertion y est visible immédiatement

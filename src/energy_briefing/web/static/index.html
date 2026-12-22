@@ -395,6 +395,7 @@
   <div class="tabs">
     <a href="#aujourdhui" data-view="today">Aujourd'hui</a>
     <a href="#energie" data-view="markets">Énergie</a>
+    <a href="#agriculture" data-view="agriculture">Agriculture</a>
     <a href="#bitcoin" data-view="bitcoin">Bitcoin</a>
     <a href="#or" data-view="gold">Or</a>
     <a href="#etf" data-view="etf">ETF</a>
@@ -409,7 +410,7 @@
     <section class="hero card">
       <span class="pill"><span class="dot"></span><span id="freshness">Données de marché du jour</span></span>
       <h1>Les marchés, résumés chaque matin.</h1>
-      <p>Électricité et gaz en Europe, bitcoin en direct, or et ETF : les chiffres du jour et un point rédigé par un modèle open source, qui tourne en local et interroge les données en direct.</p>
+      <p>Électricité et gaz en Europe, céréales françaises, bitcoin en direct, or et ETF : les chiffres du jour et un point rédigé par un modèle open source, qui tourne en local et interroge les données en direct.</p>
     </section>
 
     <section class="tiles" id="tiles" aria-label="Chiffres clés"></section>
@@ -511,6 +512,18 @@
       </div>
     </div>
     <p class="credit">Cours quotidien : <a href="https://www.coingecko.com" target="_blank" rel="noopener">Data provided by CoinGecko</a>. Transactions : flux publics de Kraken, Coinbase et Bitstamp. Données de marché, pas un conseil d'investissement.</p>
+  </div>
+
+  <!-- ===================== Agriculture ===================== -->
+  <div class="view" id="view-agriculture" data-view="agriculture" hidden>
+    <header class="view-head card">
+      <span class="kicker">Agriculture</span>
+      <h1>Blé, maïs et orge</h1>
+      <p>Prix physiques hebdomadaires en France, en euros par tonne. Chaque série correspond à un marché précis ; ce ne sont pas des cours de contrats à terme.</p>
+    </header>
+    <section class="tiles" id="agri-tiles" aria-label="Derniers prix des céréales"></section>
+    <div class="stack"><figure class="chart card wide" id="chart-agriculture"></figure></div>
+    <p class="credit">Source : <a href="https://agridata.ec.europa.eu/extensions/Dataportal/cereals.html" target="_blank" rel="noopener">Commission européenne, Agri-food Data Portal</a>, données réutilisées sous CC BY 4.0. Semaines et prix conservés tels que publiés ; présentation et graphique adaptés par Point Marché.</p>
   </div>
 
   <!-- ===================== Or ===================== -->
@@ -1291,13 +1304,14 @@ function initEtfPerf(summary, history) {
 
 /* ---------- Rubriques et menu des marchés ---------- */
 // « marches » : ancienne adresse de la rubrique Énergie, gardée pour les liens déjà partagés.
-const VIEWS = { aujourdhui: "today", energie: "markets", marches: "markets", bitcoin: "bitcoin", or: "gold", etf: "etf", actualites: "news" };
+const VIEWS = { aujourdhui: "today", energie: "markets", marches: "markets", agriculture: "agriculture", bitcoin: "bitcoin", or: "gold", etf: "etf", actualites: "news" };
 const VIEW_TITLES = {
-  today: "Point Marché", markets: "Énergie · Point Marché", bitcoin: "Bitcoin · Point Marché",
+  today: "Point Marché", markets: "Énergie · Point Marché", agriculture: "Agriculture · Point Marché", bitcoin: "Bitcoin · Point Marché",
   gold: "Or · Point Marché", etf: "ETF · Point Marché", news: "Actualités · Point Marché",
 };
 // Rubriques hors « Énergie » proposées aussi dans les raccourcis de l'accueil (si présentes).
 const EXTRA_SHORTCUTS = [
+  { href: "#agriculture", name: "Agriculture", desc: "Blé, maïs et orge · prix hebdomadaires", color: "var(--eu)" },
   { href: "#bitcoin", name: "Bitcoin", desc: "Cours en direct, trois plateformes", color: "var(--btc)" },
   { href: "#or", name: "Or", desc: "Cours quotidien, historique depuis 2015", color: "var(--gold)" },
   { href: "#etf", name: "ETF", desc: "S&P 500, MSCI World, CAC 40…", color: "var(--de)" },
@@ -1457,6 +1471,7 @@ async function main() {
   // L'historique sert trois graphiques, les sujets deux colonnes : une seule requête chacun.
   const history = getJSON("/api/history");
   const topStories = getJSON("/api/top-stories");
+  const agriculture = getJSON("/api/agriculture");
 
   // Bitcoin : relu chaque minute tant que la rubrique est ouverte (les routes gardent 60 s).
   initBtcSwitch();
@@ -1469,6 +1484,29 @@ async function main() {
   await Promise.all([
     section("tiles", async () => renderTiles(await getJSON("/api/snapshot"))),
     loadBitcoin(),
+    section("agri-tiles", async () => {
+      const data = await agriculture;
+      const box = document.getElementById("agri-tiles");
+      box.replaceChildren();
+      for (const [code, color] of [["wheat", "var(--fr)"], ["maize", "var(--eu)"], ["barley", "var(--gas)"]]) {
+        const s = data.series[code];
+        if (s?.latest) box.append(tile(s.name, `semaine du ${frDate(s.latest.week)}`, color,
+          nf1.format(s.latest.price_eur_t), "€/t"));
+      }
+      if (!box.childElementCount) box.append(el("p", { class: "empty" }, UNAVAILABLE));
+    }),
+    section("chart-agriculture", async () => {
+      const data = await agriculture;
+      draw("chart-agriculture", {
+        title: "Prix hebdomadaires des céréales en France",
+        subtitle: "Blé meunier et orge : Rouen · Maïs : Bordeaux · prix rendu port, €/tonne",
+        series: [["wheat", "var(--fr)"], ["maize", "var(--eu)"], ["barley", "var(--gas)"]]
+          .map(([code, color]) => ({ name: data.series[code].name, color, points: data.series[code].points })),
+        xFormat: (d) => frDate(d, { month: "short", year: "2-digit" }),
+        xLong: (d) => `semaine du ${frDate(d, { day: "numeric", month: "long", year: "numeric" })}`,
+        unit: "€/tonne", gapDays: 21,
+      });
+    }),
     section("chart-btc-intraday", loadBtcIntraday),
     section("chart-btc-activity", loadBtcActivity),
     config.publish_etf && section("etf-table", async () => {

@@ -26,7 +26,7 @@ def test_every_category_has_two_articles_in_order():
 
 def test_internal_links_point_to_existing_pages():
     slugs = {p.slug for p in blog.posts()}
-    views = {"#aujourdhui", "#energie", "#bitcoin", "#or", "#etf", "#actualites"}
+    views = {"#aujourdhui", "#energie", "#agriculture", "#bitcoin", "#or", "#etf", "#actualites"}
     for p in blog.posts():
         for href in re.findall(r'href="([^"]+)"', p.body_html):
             if href.startswith("/blog/"):

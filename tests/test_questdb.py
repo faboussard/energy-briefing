@@ -195,6 +195,7 @@ def test_ingest_run_records_every_step(qdb, monkeypatch, override):
         "news",
         "btc_EUR",
         "btc_USD",
+        "cereals_FR",
         "parquet",  # ETF absents : PUBLISH_ETF=false par défaut
     ]
     assert {r["command"] for r in rows} == {"ingest"}

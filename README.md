@@ -1,5 +1,11 @@
 # Point Marché
 
+La rubrique **Agriculture** suit les prix physiques hebdomadaires du blé meunier à Rouen,
+du maïs fourrager à Bordeaux et de l'orge fourragère à Rouen, en €/tonne. Les données viennent
+de l'API publique de la Commission européenne (Agri-food Data Portal, CC BY 4.0 avec
+attribution). Ce ne sont pas les cours des contrats à terme Euronext. Une ingestion quotidienne
+charge environ un an d'historique ; `energy backfill` peut remonter plus loin.
+
 Un site qui résume chaque matin les marchés (électricité et gaz en Europe, bitcoin, or, ETF), et un
 assistant qui répond aux questions en interrogeant les données en direct. Le texte est rédigé
 par un **modèle de langage open source** ; tous les chiffres sont calculés en SQL.

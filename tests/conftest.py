@@ -130,10 +130,11 @@ def override():
 def offline_markets(monkeypatch):
     """Aucun test ne télécharge le cours du bitcoin ni des ETF : réponses vides par défaut
     (un test qui en a besoin remplace ces fonctions à son tour)."""
-    from energy_briefing.sources import coingecko, yahoo_etf
+    from energy_briefing.sources import coingecko, eu_cereals, yahoo_etf
 
     monkeypatch.setattr(coingecko, "fetch", lambda *a, **k: [])
     monkeypatch.setattr(yahoo_etf, "fetch", lambda *a, **k: [])
+    monkeypatch.setattr(eu_cereals, "fetch", lambda *a, **k: [])
 
 
 def wait_views(timeout: float = 10) -> None:

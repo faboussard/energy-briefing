@@ -17,6 +17,7 @@ import psycopg
 
 from energy_briefing import db, stories
 from energy_briefing.config import settings
+from energy_briefing.sources.eu_cereals import SERIES as CEREAL_SERIES
 
 PARIS = ZoneInfo("Europe/Paris")
 log = logging.getLogger("energy_briefing.facts")
@@ -24,6 +25,39 @@ log = logging.getLogger("energy_briefing.facts")
 
 def paris_today() -> date:
     return datetime.now(PARIS).date()
+
+
+def cereal_facts(days: int = 365) -> dict:
+    """Trois prix physiques hebdomadaires français, par marché et produit."""
+    first = datetime.combine(paris_today() - timedelta(days=days), datetime.min.time())
+    rows = db.query(
+        "SELECT ts, product, market, price_eur_t, updated FROM cereal_prices "
+        "WHERE ts >= %s ORDER BY ts",
+        (first,),
+    )
+    labels = {code: name for code, name in CEREAL_SERIES.values()}
+    series = {
+        code: {"name": name, "market": name.split(" · ")[-1], "points": [], "latest": None}
+        for code, name in CEREAL_SERIES.values()
+    }
+    for row in rows:
+        item = series.get(row["product"])
+        if item is None or row["market"] != item["market"]:
+            continue
+        point = [row["ts"].date().isoformat(), round(row["price_eur_t"], 2)]
+        item["points"].append(point)
+        item["latest"] = {
+            "week": point[0],
+            "price_eur_t": point[1],
+            "updated": row["updated"].date().isoformat(),
+        }
+    return {
+        "series": series,
+        "unit": "€/tonne",
+        "frequency": "weekly",
+        "source": "Commission européenne · Agri-food Data Portal",
+        "labels": labels,
+    }
 
 
 def paris_day(ts: datetime) -> date:
